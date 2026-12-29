@@ -73,7 +73,7 @@ static void spawn_wave(void) {
         spawn_enemy(0, 0, cam + 380, 150);
         spawn_enemy(1, 1, cam - 40, 204);
         bgm_play(g_game.stage == 7 ? BGM_STAGE8 : BGM_BOSS);
-        sfx_play(g_game.stage == 7 ? SFX_VOX_WELCOME : ((g_game.stage & 1) ? SFX_VOX_BOSS2 : SFX_VOX_BOSS1), 10);
+        sfx_play(g_game.stage == 7 ? SFX_VOX_WELCOME : SFX_VOX_LAUGH, 10);
         return;
     }
     const uint8_t *set = WAVE_SETS[(g_game.wave + g_game.stage) % 7];

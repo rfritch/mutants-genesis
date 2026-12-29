@@ -301,6 +301,7 @@ static int16_t scroll_ax, scroll_bx, scroll_y;
 static void screen_begin(void) {
     vdp_set_hud_mode(0);
     vdp_wait_vblank();
+    z80_dma_flag(0);
     __asm__ volatile("move #0x2700, %sr");
     vdp_reg(1, 0x34);
     dma_n = 0;

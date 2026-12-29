@@ -38,11 +38,19 @@ ARCADE_SAMPLES = [
     (8,  "SELECT",      0x09F2A0, 0x08, 31720, 0.16),  # Menu / hero select confirm
     (9,  "JUMP",        0x04FFD7, 0x08, 39000, 0.25),  # Jump / dash whoosh
     (10, "BOSS_ROAR",   0x086EDF, 0x08, 27000, 1.35),  # Boss / Wendigo / Colossus roar
-    (11, "VOX_WELCOME", 0x1E49E8, 0x09, 25500, 2.30),  # Iconic arcade voice clip 1 (Magneto / Intro!)
-    (12, "VOX_BOSS1",   0x1D22CD, 0x09, 28170, 1.65),  # Iconic arcade boss taunt 1
-    (13, "VOX_BOSS2",   0x1F9811, 0x09, 32000, 1.50),  # Iconic arcade boss taunt 2
-    (14, "VOX_KO",      0x0BC4C1, 0x09, 15000, 1.15),  # Defeat / KO scream
-    (15, "VOX_HERO",    0x0D0F34, 0x09, 24000, 1.25),  # Hero battle shout
+    # Voices: addresses and pitch as the arcade's sound program plays them, words checked with speech recognition.
+    # Several addresses are said one after the other
+    (11, "VOX_WELCOME", (0x15E40A, 0x160FBC), 0x08, 19999, 1.30),   # "Welcome! To die!" (Magneto)
+    (12, "VOX_LAUGH",   0x14EC19, 0x08, 19999, 2.05),  # evil laughter, for the other bosses
+    (13, "VOX_XMEN",    0x1844B9, 0x08, 19500, 1.15),  # "X-Men!"
+    (14, "VOX_KO",      0x0BC4C1, 0x08, 15000, 1.15),  # a boss goes down
+    (15, "VOX_NICE",    0x108332, 0x08, 20062, 0.75),  # "Nice job!"
+    (16, "VOX_CYCLOPS", 0x0C0000, 0x08, 19999, 0.65),  # the heroes' names, in the order of HERO_*
+    (17, "VOX_COLOSSUS", 0x0C192D, 0x08, 19999, 0.70),
+    (18, "VOX_WOLVERINE", 0x0C3445, 0x08, 19999, 0.86),
+    (19, "VOX_STORM",   0x0C5556, 0x08, 19999, 0.64),
+    (20, "VOX_NIGHTCRAWLER", 0x0C6DF8, 0x08, 19999, 0.81),
+    (21, "VOX_DAZZLER", 0x0C8D36, 0x08, 19999, 0.70),
 ]
 
 # name, number of the song in the arcade's sound program, frames until it repeats (0 = plays once)
@@ -283,7 +291,7 @@ def main():
     # effects first: they keep their numbers. Pressed together a little: more body in few bits
     for _, name, addr, sty, rate, sec in ARCADE_SAMPLES:
         ty = 8 if sty & 8 else 0
-        x = decode(pcm, addr, ty, min(int(sec * rate), raw_len(pcm, addr, ty)))
+        x = np.concatenate([decode(pcm, a, ty, min(int(sec * rate), raw_len(pcm, a, ty))) for a in (addr if isinstance(addr, tuple) else (addr,))])
         x = fade(resample(x, rate, RATE), 200)
         x = np.tanh(x / np.abs(x).max() * 2.2) / np.tanh(2.2)
         p, o, n = store(np.round(x * PEAK_SFX))

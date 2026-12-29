@@ -41,7 +41,7 @@ static void start_stage(uint8_t stage) {
     g_game.mode = MODE_STAGE_INTRO;
     g_game.mode_timer = 150;
     render_stage_intro_screen();
-    sfx_play(stage == 7 ? SFX_VOX_WELCOME : SFX_VOX_HERO, 9);
+    sfx_play(SFX_VOX_XMEN, 7);        /* not over the name of the hero just picked */
 }
 
 static void enter_stage_play(void) {
@@ -74,7 +74,7 @@ static void select_cursor(uint8_t *sel, uint8_t *locked, uint16_t trig, uint8_t 
     if (trig & BTN_LEFT)  s = (uint8_t)(s % 3 == 0 ? s + 2 : s - 1);
     if (trig & (BTN_UP | BTN_DOWN)) s = (uint8_t)((s + 3) % 6);
     if (s != *sel) { *sel = s; sfx_play(SFX_SELECT, 3); }
-    if ((trig & (BTN_B | BTN_C | BTN_START)) && s != other) { *locked = 1; sfx_play(SFX_VOX_HERO, 8); }
+    if ((trig & (BTN_B | BTN_C | BTN_START)) && s != other) { *locked = 1; sfx_play(SFX_VOX_NAME + s, 8); }
 }
 
 static void play_frame(void) {
@@ -101,7 +101,7 @@ int main(void) {
     g_game.hi_score = 20000;
     render_title_screen();
     bgm_play(BGM_TITLE);
-    sfx_play(SFX_VOX_WELCOME, 9);
+    sfx_play(SFX_VOX_XMEN, 9);
     g_game.pad1 = joy_read_port(&IO_DATA1);     /* no press on the first frame */
     g_game.pad2 = joy_read_port(&IO_DATA2);
 
@@ -194,7 +194,7 @@ int main(void) {
                         g_game.mode_timer = 60;
                         render_ending_screen();
                         bgm_play(BGM_ENDING);
-                        sfx_play(SFX_VOX_HERO, 9);
+                        sfx_play(SFX_VOX_NICE, 9);
                     }
                 }
                 break;
@@ -208,7 +208,7 @@ int main(void) {
                     uint8_t hero = (who && !g_players[1].max_hp) ? (uint8_t)((g_players[0].hero_id + 1) % 6) : g_players[who].hero_id;
                     combat_init_player(who, hero, g_game.cam_x + 70, 176);
                     g_game.mode = MODE_PLAY;
-                    sfx_play(SFX_VOX_HERO, 8);
+                    sfx_play(SFX_VOX_NAME + hero, 8);
                 } else if (ANY_TRIG & (BTN_B | BTN_C)) {
                     g_game.mode_timer = (g_game.mode_timer > 60) ? g_game.mode_timer - 60 : 0;      /* hurry it */
                 } else if (g_game.mode_timer) g_game.mode_timer--;

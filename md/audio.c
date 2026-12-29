@@ -76,7 +76,7 @@ void sfx_play(uint8_t id, uint8_t prio) {
     note[3] = id + 1;
     sfx_prio = prio;
     uint16_t f = SFX_BLOCKS[id] / 12;       /* 16 samples a block, 184 samples a frame */
-    sfx_timer = (uint8_t)(f > 60 ? 60 : f + 1);
+    sfx_timer = (uint8_t)(f > 150 ? 150 : f + 1);     /* spoken lines are not cut off by blows */
 }
 
 void bgm_stop(void) {

@@ -313,7 +313,7 @@ static void player_update(int i) {
                     p->hp = p->max_hp;
                     if (p->powers < 3) p->powers = 3;
                     player_set_state(p, HANIM_GETUP);
-                    sfx_play(SFX_VOX_HERO, 6);
+                    sfx_play(SFX_VOX_NAME + p->hero_id, 6);
                     p->invuln_timer = 120;
                 } else { p->lives = 0; p->active = 0; return; }
             }
@@ -382,7 +382,7 @@ void combat_update_players(void) {
         if (g_players[i].active || !((i ? g_game.pad2_trig : g_game.pad1_trig) & BTN_START)) continue;
         uint8_t h = g_players[i].max_hp ? g_players[i].hero_id : (uint8_t)((g_players[1 - i].hero_id + 1) % HERO_COUNT);
         combat_init_player(i, h, g_game.cam_x + 70, 184);
-        sfx_play(SFX_VOX_HERO, 7);
+        sfx_play(SFX_VOX_NAME + h, 7);
         if (i) g_game.pad2_trig = 0; else g_game.pad1_trig = 0;
     }
     for (int i = 0; i < MAX_PLAYERS; i++) if (g_players[i].active) player_update(i);

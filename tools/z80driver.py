@@ -96,6 +96,7 @@ def build():
     a.label("SLOT", E0)
     ld_a(QWR); ld_hl(QRD); i(4, 0xBD); i(10, 0xCA, "NOFM"); nofm = a.t
     i(7, 0x16, 0x40); i(7, 0x5E); i(4, 0x2C); i(7, 0x7E); i(7, 0x12); i(4, 0x2C); i(4, 0x1C); i(7, 0x7E); i(7, 0x12)
+    for _ in range(7): i(4, 0x00)               # the chip takes up to 67 cycles to store a value; a new address before that loses it
     i(4, 0x2C); i(4, 0x2C); i(4, 0x7D); st_a(QRD); i(7, 0x3E, 0x2A); st_a(0x4000)
     a.out()
     lead(); i(7, 0xFE, 64); i(10, 0xDA, "HURRY"); hurry = a.t

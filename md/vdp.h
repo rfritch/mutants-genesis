@@ -181,11 +181,13 @@ static inline void vdp_set_hud_mode(int mode) {
 
 static inline void vdp_wait_vblank(void) {
     /* Shortly before the blank the Z80 is told to leave the cartridge alone: it plays from its buffer while DMA runs.
-     * render_commit() lets it go on. */
+     * render_commit() lets it go on. A short frame gets here while the last blank isn't over: lines from 224 don't count,
+     * or the Z80 would be kept away for a whole frame and repeat its buffer, which squeals. */
     uint32_t cur = vblank_count;
     uint8_t told = 0;
     while (vblank_count == cur) {
-        if (!told && *(volatile uint8_t *)0xC00008 >= 200) { told = 1; z80_dma_flag(1); }
+        uint8_t line = *(volatile uint8_t *)0xC00008;
+        if (!told && line >= 200 && line < 224) { told = 1; z80_dma_flag(1); }
     }
 }
 

@@ -18,11 +18,12 @@ enum {
     SFX_JUMP,
     SFX_BOSS_ROAR,
     SFX_VOX_WELCOME,
-    SFX_VOX_BOSS1,
-    SFX_VOX_BOSS2,
+    SFX_VOX_LAUGH,
+    SFX_VOX_XMEN,
     SFX_VOX_KO,
-    SFX_VOX_HERO,
-    SFX_COUNT
+    SFX_VOX_NICE,
+    SFX_VOX_NAME,                   /* + HERO_*: six names */
+    SFX_COUNT = SFX_VOX_NAME + 6
 };
 
 /* Songs of the arcade, in the order of SONGS in tools/convert_audio.py */
