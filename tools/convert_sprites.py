@@ -21,34 +21,41 @@ PREVIEW = BUILD / "previews"
 # Room for one picture in video memory, in tiles (must match SLOT_MAX in md/render.c)
 MAX_HERO, MAX_SOLDIER, MAX_BOSS, MAX_FX0, MAX_FX1 = 78, 77, 154, 112, 64
 
-# state -> scripts (group, animation), played one after the other
+# state -> scripts (group, animation), played one after the other. Blows have the arcade's numbers: 7,0 is BLOW0
 HERO_ANIMS = [
-    ("IDLE", [(1, 0)]), ("WALK", [(2, 0)]), ("JUMP", [(3, 0)]), ("JUMPKICK", [(7, 10)]),
-    ("ATK1", [(7, 0)]), ("ATK2", [(7, 1)]), ("ATK3", [(7, 3)]), ("HURT", [(4, 0)]),
-    ("KNOCKDOWN", [(4, 3)]), ("GETUP", [(4, 9)]), ("POWER", [(6, 0)]), ("VICTORY", [(0, 8)]),
+    ("IDLE", [(1, 0)]), ("WALK", [(2, 0)]), ("JUMP", [(3, 0), (3, 1), (3, 2)]), ("FLY", [(7, 12)]),
+    ("BLOW0", [(7, 0)]), ("BLOW1", [(7, 1)]), ("BLOW2", [(7, 2)]), ("BLOW3", [(7, 3)]), ("BLOW6", [(7, 6)]), ("BLOW7", [(7, 7)]),
+    ("BACK", [(7, 5)]), ("STOMP", [(7, 10)]), ("THROW", [(8, 0)]), ("HURT", [(4, 0)]),
+    ("KNOCKDOWN", [(4, 3)]), ("GETUP", [(4, 9)]), ("POWER", [(6, 0)]), ("VICTORY", [(0, 8)]), ("WALKUP", [(2, 1)]),
+    ("BACKDOWN", [(4, 5)]), ("BACKUP", [(4, 10)]),
 ]
-ENEMY_STATES = ["IDLE", "WALK", "ATK1", "ATK2", "ATK3", "ATK4", "HURT", "DOWN", "GETUP"]
+# not everybody has every move: what stands in its place (Dazzler can throw too, but in the arcade she hardly ever gets to)
+HERO_OWN = {(0, "BACK"): [(7, 4)], (1, "THROW"): [(8, 1)], (5, "THROW"): [(7, 3)],
+            **{(h, "BLOW6"): [(7, 3)] for h in (0, 1)}, **{(h, "BLOW7"): [(7, 3)] for h in (0, 1, 2, 3, 5)}}
+JUMP_PARTS = (10, 12, 8)        # how long the three pictures of a jump last, 1/60 s
+COMBO_ANIM = {0: 4, 1: 5, 2: 6, 3: 7, 6: 8, 7: 9, 0x84: 10}     # the arcade's number of a blow -> place in HERO_ANIMS
+ENEMY_STATES = ["IDLE", "WALK", "ATK1", "ATK2", "ATK3", "ATK4", "HURT", "DOWN", "GETUP", "ENTER", "POSE", "HELD"]
 
 
-def _e(*attacks, hurt=(4, 0), down=((4, 3),), getup=(1, 1)):
-    """Up to four attacks; md/enemies.c knows what each of them does."""
-    return [[(1, 0)], [(2, 0)]] + [[a] for a in (attacks + attacks[:1] * 4)[:4]] + [[hurt], list(down), [getup]]
+def _e(*attacks, hurt=(4, 0), down=((4, 3),), getup=(1, 1), enter=(1, 0), pose=(1, 0), held=(1, 0)):
+    """Up to four attacks; md/enemies.c knows what each of them does. enter, pose: how a boss makes his entrance; held: in a hero's hands."""
+    return [[(1, 0)], [(2, 0)]] + [[a] for a in (attacks + attacks[:1] * 4)[:4]] + [[hurt], list(down), [getup], [enter], [pose], [held]]
 
 
 # name, entity, scripts per state
 ENEMY_DEFS = [
-    ("SENTINEL",   18, _e((7, 0), (7, 1), (7, 2), (7, 3))),
+    ("SENTINEL",   18, _e((7, 0), (7, 1), (7, 2), (7, 3), held=(5, 1))),
     ("HEAVY",      19, _e((7, 0), (7, 1), (1, 1), down=((4, 6),))),
     ("ALLIGATOR",  21, _e((7, 1), (7, 0), hurt=(3, 0), down=((5, 0),))),
     ("HOVER",      25, _e((7, 0), (7, 1), hurt=(4, 3), down=((4, 4),), getup=(1, 0))),
-    ("PYRO",       36, _e((7, 0), (7, 1), (7, 2), (3, 1))),
-    ("BLOB",       37, _e((7, 0), (7, 1))),
-    ("WENDIGO",    38, _e((7, 1), (7, 2), (7, 0))),
-    ("NIMROD",     39, _e((7, 0), (7, 1))),
-    ("WHITEQUEEN", 44, _e((7, 0), (7, 1), down=((4, 3), (0, 0)))),
-    ("JUGGERNAUT", 41, _e((7, 0), (7, 1))),
-    ("MONOLITH",   43, _e((7, 1), (7, 2), (7, 4))),
-    ("MAGNETO",    46, _e((7, 0), (7, 1), (7, 4), (3, 5))),
+    ("PYRO",       36, _e((7, 0), (7, 1), (7, 2), (3, 1), enter=(6, 0), pose=(6, 3))),
+    ("BLOB",       37, _e((7, 0), (7, 1), pose=(1, 3))),
+    ("WENDIGO",    38, _e((7, 1), (7, 2), (7, 0), enter=(3, 0), pose=(3, 1))),
+    ("NIMROD",     39, _e((7, 0), (7, 1), enter=(3, 0), pose=(3, 1))),
+    ("WHITEQUEEN", 44, _e((7, 0), (7, 1), down=((4, 3), (0, 0)), enter=(3, 0), pose=(1, 3))),
+    ("JUGGERNAUT", 41, _e((7, 0), (7, 1), pose=(1, 3))),
+    ("MONOLITH",   43, _e((7, 1), (7, 2), (7, 4), enter=(3, 0), pose=(3, 1))),
+    ("MAGNETO",    46, _e((7, 0), (7, 1), (7, 4), (3, 5), pose=(1, 5))),
 ]
 # Who shares the enemies' palette line. The arcade numbers its colours: a spawn record says which one a character wears,
 # and every stage loads its own block for 7-10 and 21-31, the common ones being at 0x83CF8 (0-6) and 0x83DDA (11-15).
@@ -76,24 +83,38 @@ FX_PAL, FIRE_PAL = (0x85860, 3), (0x841EC, 1)  # fiery palette lines: shots and 
 RGB_W = np.array([2, 4, 1])
 
 
+RAW, PACKED, IN_RAM = 0, 1, 2       # how a picture is stored (SprFrame.how in md/engine.h)
+
+
+def pack_rows(tb):
+    """A byte for each tile telling which of its 8 rows hold anything, then those rows."""
+    rows = [tb[i:i + 4] for i in range(0, len(tb), 4)]
+    mask = bytes(sum((any(rows[t + r]) << (7 - r)) for r in range(8)) for t in range(0, len(rows), 8))
+    return mask + bytes(len(mask) & 1) + b"".join(r for r in rows if any(r))
+
+
 class Pack:
     """Frame, piece and tile tables with de-duplication."""
 
     def __init__(self):
         self.frames, self.pieces, self.tiles, self.seen = [], bytearray(), bytearray(), {}
+        self.common, self.raw = bytearray(), {}         # pictures that are kept in RAM, in the colours of the moment
 
-    def add(self, buf, cx, cy, limit, dur, mirror=""):
-        key = (buf.tobytes(), buf.shape, cx, cy, mirror)
+    def add(self, buf, cx, cy, limit, dur, mirror="", how=RAW):
+        key = (buf.tobytes(), buf.shape, cx, cy, mirror, how)
         if key not in self.seen:
             r = pack_picture(buf, cx, cy, limit, mirror)
             if r is None:
                 return None
             pcs, tb = r
-            self.seen[key] = (len(self.tiles), len(self.pieces) // 6, len(tb) // 32, len(pcs))
-            self.tiles += tb
+            store = self.common if how == IN_RAM else self.tiles
+            self.seen[key] = (len(store), len(self.pieces) // 6, len(tb) // 32, len(pcs), how)
+            self.raw[how == IN_RAM, len(store)] = tb
+            store += pack_rows(tb) if how == PACKED else tb
             for dx, dy, sz, t in pcs:
                 self.pieces += struct.pack(">hhBB", dx, dy, sz, t)
-        self.frames.append((*self.seen[key], min(255, dur)))
+        off, pcs, nt, npc, how = self.seen[key]
+        self.frames.append((off, pcs, nt, npc, min(255, dur), how))
         return len(self.frames) - 1
 
 
@@ -264,11 +285,22 @@ def convert_all_sprites(rom):
             pic_cache[p, c, hero] = rom.render_metasprite_indexed(p, c, True, hero, 256, 256)
         return pic_cache[p, c, hero]
 
-    def anim(entity, scripts, remap, limit, hero, name, mind=3, pick=None, mirror=""):
+    def anim(entity, scripts, remap, limit, hero, name, mind=3, pick=None, mirror="", how=RAW):
         """Add one animation; returns (first frame, number of frames, the frame that strikes)."""
         fr = [f for g, a in scripts for f in rom.get_anim_frames(entity, g, a, max_frames=24)]
+        if hero and name.endswith(" JUMP"):         # each part as long as it lasts in the air
+            fr = []
+            for (g, a), left in zip(scripts, JUMP_PARTS):
+                part, left = rom.get_anim_frames(entity, g, a, max_frames=24), left // 2
+                for i, (d, p, c) in enumerate(part):
+                    d = min(d, left) if i + 1 < len(part) else left
+                    left -= d
+                    if d:
+                        fr.append((d, p, c))
         if pick is not None:
             fr = [fr[i] for i in pick]
+        if name == "SENTINEL HELD":                 # what comes after these is lying down
+            fr = fr[:4]
         ptr = [f[1] for f in fr]  # a script that repeats itself: keep one period
         for per in range(2, len(ptr) // 2 + 1):
             if all(ptr[i] == ptr[i % per] for i in range(len(ptr))):
@@ -282,7 +314,7 @@ def convert_all_sprites(rom):
         start, reach = len(pk.frames), []
         for d, p, c in fr:
             buf, cx, cy = picture(p, c, hero)
-            if pk.add(buf if remap is None else remap[buf], cx, cy, limit, max(mind, d * 3 // 2 if hero else d * 2), mirror) is None:
+            if pk.add(buf if remap is None else remap[buf], cx, cy, limit, max(mind, d * 2), mirror, how) is None:
                 dropped.add(f"{name} ({np.count_nonzero(buf)} pixels)")
                 continue
             xs = np.nonzero(buf)[1]
@@ -298,16 +330,16 @@ def convert_all_sprites(rom):
         md[0] = md[15] = 0
         hero_md.append(md)
         hero_pals.append(md_to_rgb888(md))
-        hero_map.append([anim(h, s, None, MAX_HERO, True, f"{HERO_NAMES[h]} {n}", 4) for n, s in HERO_ANIMS])
+        hero_map.append([anim(h, HERO_OWN.get((h, n), s), None, MAX_HERO, True, f"{HERO_NAMES[h]} {n}", 2, how=PACKED) for n, s in HERO_ANIMS])
 
     # The heroes' power effects, in the palette of their owner
     powers = [
-        anim(6, [(0, 0)], None, MAX_FX0, False, "OPTIC", 2, [2, 3, 4]),
-        anim(7, [(0, 0)], None, MAX_FX0, False, "SUN", 3, [0, 1, 2, 3, 4, 6, 4, 6], "hv"),
-        anim(8, [(0, 0)], None, MAX_FX0, False, "SLASH", 2, list(range(8))),
-        anim(9, [(0, 0)], None, MAX_FX0, False, "TORNADO", 3, [0, 2, 4, 6]),
-        anim(10, [(0, 0)], None, MAX_FX0, False, "BAMF", 3, [4, 5, 7, 9]),
-        anim(11, [(0, 1)], None, MAX_FX0, False, "DOME", 3, [0, 4, 8, 12, 16], "h"),
+        anim(6, [(0, 0)], None, MAX_FX0, False, "OPTIC", 2, [2, 3, 4], how=PACKED),
+        anim(7, [(0, 0)], None, MAX_FX0, False, "SUN", 3, [0, 1, 2, 3, 4, 6, 4, 6], "hv", PACKED),
+        anim(8, [(0, 0)], None, MAX_FX0, False, "SLASH", 2, list(range(8)), how=PACKED),
+        anim(9, [(0, 0)], None, MAX_FX0, False, "TORNADO", 3, [0, 2, 4, 6], how=PACKED),
+        anim(10, [(0, 0)], None, MAX_FX0, False, "BAMF", 3, [4, 5, 7, 9], how=PACKED),
+        anim(11, [(0, 1)], None, MAX_FX0, False, "DOME", 3, [0, 4, 8, 12, 16], "h", PACKED),
     ]
     print(f"Heroes: {len(pk.tiles)//1024} KB")
 
@@ -324,8 +356,11 @@ def convert_all_sprites(rom):
     # the common effects take what the characters leave
     fxs = [(pal_line(rom, *FX_PAL), np.mean([usage(e, [(0, 0)], pick) for _, e, pick, _ in COMMON_FX[:3]], 0), 0.05),
            (pal_line(rom, *FIRE_PAL), usage(COMMON_FX[3][1], [(0, 0)], COMMON_FX[3][2]), 0.12)]
-    cast_pal, cast_md, cast_group, cast_types, enemy_map, efx_map = [], [], [], [], [], []
-    static_tiles, p2_luts = [], bytearray()
+    # stored once, in the arcade's own colour numbers; the game turns them into the colours of whoever is on screen
+    efx = [anim(e, [(0, 0)], None, lim, False, n, 3, pick, how=IN_RAM) for n, e, pick, lim in COMMON_FX]
+    fire_from = pk.frames[efx[-1][0]][0]
+    cast_pal, cast_md, cast_group, cast_types, enemy_map = [], [], [], [], []
+    static_tiles, pens = [], bytearray()        # pens: per cast, the effects' and the fire's colours, then the six heroes'
     for gi, (chars, casts) in enumerate(GROUPS):
         cols, wts, who = [], [], []
         for j, t in enumerate(chars):
@@ -346,10 +381,8 @@ def convert_all_sprites(rom):
             rm[1:15] = g[who == k] + 1
             remap.append(rm)
         boss = chars[0] >= 4
-        row = [[anim(ENEMY_DEFS[t][1], sc, remap[j], MAX_BOSS if boss else MAX_SOLDIER, False, f"{ENEMY_DEFS[t][0]} {st}", 4)
+        row = [[anim(ENEMY_DEFS[t][1], sc, remap[j], MAX_BOSS if boss else MAX_SOLDIER, False, f"{ENEMY_DEFS[t][0]} {st}", 4, how=PACKED if boss else RAW)
                 for st, sc in zip(ENEMY_STATES, ENEMY_DEFS[t][2])] for j, t in enumerate(chars)]
-        efx = [anim(e, [(0, 0)], remap[-1] if n == "EXPLODE" else remap[-2], lim, False, n, 3, pick)
-               for n, e, pick, lim in COMMON_FX]
         static_tiles.append(static_effects(rom, remap[-2], pal[:, 0]))
         for c in range(len(casts)):
             full = np.zeros((16, 3), np.uint8)
@@ -359,18 +392,19 @@ def convert_all_sprites(rom):
             cast_group.append(gi)
             cast_types.append(list(chars) + [chars[0]] * (2 - len(chars)))
             enemy_map.append(row + row[:1] * (2 - len(row)))
-            efx_map.append(efx)
+            pens += bytes(remap[-2]) + bytes(remap[-1])
             for h in range(6):
                 m = np.zeros(16, np.uint8)
                 m[1:15] = nearest(hero_pals[h][1:15], pal[:, c])
-                p2_luts += bytes(int(m[b >> 4]) << 4 | int(m[b & 15]) for b in range(256))
+                pens += bytes(m)
         print(f"{'+'.join(ENEMY_DEFS[t][0] for t in chars)}: colours off by {err:.1f} of 255 on average, {len(pk.tiles)//1024} KB so far")
 
     p64, p32 = portraits(rom, hero_pals)
     (BUILD / "spr_tiles.bin").write_bytes(bytes(pk.tiles))
     (BUILD / "spr_pieces.bin").write_bytes(bytes(pk.pieces))
-    (BUILD / "spr_frames.bin").write_bytes(b"".join(struct.pack(">IHBBBB", *f, 0) for f in pk.frames))
-    (BUILD / "p2_luts.bin").write_bytes(bytes(p2_luts))
+    (BUILD / "spr_frames.bin").write_bytes(b"".join(struct.pack(">IHBBBB", *f) for f in pk.frames))
+    (BUILD / "cast_pens.bin").write_bytes(bytes(pens))
+    (BUILD / "common_fx.bin").write_bytes(bytes(pk.common))
     (BUILD / "portraits_64.bin").write_bytes(p64)
     (BUILD / "portraits_32.bin").write_bytes(p32)
     (BUILD / "static_fx.bin").write_bytes(b"".join(static_tiles))
@@ -378,7 +412,7 @@ def convert_all_sprites(rom):
     (BUILD / "sprites_meta.json").write_text(json.dumps(dict(
         total_frames=len(pk.frames), hero_pals_md=[[int(x) for x in p] for p in hero_md],
         cast_pal3_md=[[int(x) for x in p] for p in cast_md], hero_anim_map=hero_map, enemy_anim_map=enemy_map,
-        fx_anim_map=[powers + e for e in efx_map], cast_types=cast_types,
+        fx_anim_map=[powers + efx] * len(cast_pal), cast_types=cast_types, fire_from=fire_from, **combos(rom),
         cast_group=cast_group, stage_cast=STAGE_CAST), indent=1))
     print(f"{len(pk.frames)} frames, {len(pk.seen)} pictures, {len(pk.tiles)//1024} KB, largest "
           f"{max(f[2] for f in pk.frames)} tiles, most pieces {max(f[3] for f in pk.frames)}")
@@ -388,7 +422,17 @@ def convert_all_sprites(rom):
         preview(pk, hero_map[h], hero_pals[h], f"hero{h}_md.png")
         preview(pk, [powers[h]], hero_pals[h], f"power{h}_md.png")
     for c in range(len(cast_pal)):
-        preview(pk, [a for r in enemy_map[c] for a in r] + efx_map[c], cast_pal[c], f"cast{c}_md.png")
+        preview(pk, [a for r in enemy_map[c] for a in r], cast_pal[c], f"cast{c}_md.png")
+
+
+def combos(rom):
+    """Which blows follow each other, from the arcade's tables: by the distance (4 pixels a step), one of four series of
+    three; or, with the pad held down or up at an angle, always the same one."""
+    m, one = rom.rom68k, lambda b: COMBO_ANIM[b]
+    dist = [list(m[rom.u32(0x27340 + h * 4):][:32]) for h in range(6)]
+    series = [[[one(b) for b in m[0x27438 + h * 72 + i * 3:][:3]] for i in range(24)] for h in range(6)]
+    slant = [[[one(b) for b in m[0x271FC + h * 6 + i * 3:][:3]] for i in range(2)] for h in range(6)]
+    return dict(hero_dist=dist, hero_series=series, hero_slant=slant)
 
 
 def static_effects(rom, rm, pal):
@@ -446,12 +490,13 @@ def portraits(rom, pals):
 
 def draw_frame(pk, fid, pal, size=176):
     """Rebuild one frame from the packed data, as the Genesis would show it."""
-    toff, poff, _, npc, _ = pk.frames[fid]
+    toff, poff, _, npc, _, how = pk.frames[fid]
+    tiles = pk.raw[how == IN_RAM, toff]
     im = np.zeros((size + 512, size + 512), np.uint8)
     for i in range(npc - 1, -1, -1):
         dx, dy, sz, t = struct.unpack_from(">hhBB", pk.pieces, (poff + i) * 6)
         w, h = (sz >> 2 & 3) + 1, (sz & 3) + 1
-        r = np.frombuffer(bytes(pk.tiles[toff + t * 32:][:w * h * 32]), np.uint8).reshape(w, h * 8, 4)
+        r = np.frombuffer(tiles[t * 32:][:w * h * 32], np.uint8).reshape(w, h * 8, 4)
         a = np.stack([r >> 4, r & 15], 3).reshape(w, h * 8, 8).transpose(1, 0, 2).reshape(h * 8, w * 8)
         if sz & 0x10:
             a = a[:, ::-1]

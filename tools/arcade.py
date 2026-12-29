@@ -115,6 +115,7 @@ def port(stage, kind, aim):
     while k < N and idle < 400:
         e.run(1); on = [i for i in range(5) if e.get('e', 'active', i)]
         if not on: idle += 1; continue
+        if e.get('e', 'enter', on[0]): e.set('p', 'hp', 10); continue       # the arcade's entrances are skipped too
         k += 1; i = on[0]; e.set('e', 'aim', aim, i); h = e.get('p', 'hp'), e.get('p', 'guard')
         if last and h[0] < last[0]: downs.append(k); bar += last[0] - h[0]
         elif last and h[1] < last[1]: hits.append(k)

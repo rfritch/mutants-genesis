@@ -33,9 +33,9 @@ def bot(e, f, i=0):
             if best is None or abs(dx) + abs(dy) < abs(best[0]) + abs(best[1]): best = dx, dy
     if best is None: return 'RIGHT'
     dx, dy = best; out = []
-    if abs(dy) > 8: out.append('DOWN' if dy > 0 else 'UP')
+    if abs(dy) > 5: out.append('DOWN' if dy > 0 else 'UP')
     if abs(dx) > 44 or (dx < 0) != bool(e.get('p', 'facing_left', i)): out.append('RIGHT' if dx > 0 else 'LEFT')
-    if abs(dx) <= 56 and abs(dy) <= 20 and f % 8 < 3: out.append('B')
+    if abs(dx) <= 56 and abs(dy) <= 8 and f % 8 < 3: out.append('B')
     return ' '.join(out)
 
 

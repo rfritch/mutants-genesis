@@ -126,7 +126,8 @@ static void spawn_enemy(int slot, const Spawn *s) {
     /* a place of his own among the twelve round the player: 0-5 to the right, 6-11 to the left */
     e->place = (uint8_t)(g_game.spawned++ % 6 + (s->behind ? 6 : 0));
     e->target = (uint8_t)(slot & 1);
-    e->wait = e->hold = e->air = e->chain = e->pose = 0;
+    e->wait = e->hold = e->air = e->chain = e->pose = e->held = e->tossed = 0;
+    e->enter = 0;
     lane_clamp(x, &e->y);
     set_state(e, EANIM_WALK);
     render_slot_clear(SLOT_EN0 + slot);
@@ -164,7 +165,7 @@ static Player *his_man(Enemy *e) {
 /* Someone on the ground, getting up or in the middle of his power is left alone */
 static int can_be_hit(const Player *p) {
     return p->active && p->hp > 0 && !p->safe_timer && !p->invuln_timer &&
-           p->state != HANIM_KNOCKDOWN && p->state != HANIM_GETUP && p->state != HANIM_POWER;
+           p->state != HANIM_KNOCKDOWN && p->state != HANIM_GETUP && p->state != HANIM_POWER && p->state != HANIM_THROW;
 }
 
 /* ---- the arcade's question, asked every time he thinks: what is his man good for right now? */
@@ -173,7 +174,7 @@ static int decide(Enemy *e, const EnemyDef *d) {
     Player *p = his_man(e);
     if (!p || !e->inside) return D_NOTHING;
     /* the moment after a blow doesn't put them off, only the ground does */
-    if (p->hp > 0 && !p->invuln_timer && p->state != HANIM_KNOCKDOWN && p->state != HANIM_GETUP && p->state != HANIM_POWER &&
+    if (p->hp > 0 && !p->invuln_timer && p->state != HANIM_KNOCKDOWN && p->state != HANIM_GETUP && p->state != HANIM_POWER && p->state != HANIM_THROW &&
         absi((int16_t)(p->y - e->y)) <= d->depth) {
         int16_t dx = absi((int16_t)(p->x - e->x));
         if (dx <= 18) return D_TOO_CLOSE;
@@ -462,14 +463,81 @@ static void think(Enemy *e, int i, const EnemyDef *d) {
         if (e->state != EANIM_WALK) return;
         e->hold = 3;
     } else e->hold--;
-    /* the edges of the screen turn him round */
+    /* the edges of the screen turn him round, and he tries the other side */
     int16_t sx = (int16_t)(e->x - g_game.cam_x);
-    if (e->inside && e->mx < 0 && sx < 28) go(e, 0, d->speed);
+    if (e->inside && e->mx < 0 && sx < 28) { go(e, 0, d->speed); other_side(e); e->hold = 20; }
     else if (e->inside && e->mx > 0 && sx > 292) { go(e, 128, d->speed); other_side(e); e->hold = 20; }
+}
+
+/* ---- how the bosses come, as in the arcade. x: where on the screen he stands afterwards; dx: how far from there he begins; z: how
+ * high; until: the picture in which he is down; wait: how long he poses then. Row 8 is the last Magneto, who comes out of the air.
+ * On Asteroid M those from the earlier stages simply walk in */
+#define ENTRANCES 9
+static const struct { int16_t x, dx, z; uint8_t until; uint16_t wait; uint8_t open; } COMES[ENTRANCES] = {
+    /* PYRO       */ { 170, 144,  88,  22, 182, 0 },    /* flies in on his flames */
+    /* BLOB       */ { 240,   0,   0,   0, 315, 210 },  /* stands there, sure of himself */
+    /* WENDIGO    */ { 230, 126,   0,  28,  30, 0 },    /* leaps in from the edge */
+    /* NIMROD     */ { 160,   0, 256,  96, 100, 12 },   /* drops from the sky and brakes */
+    /* WHITEQUEEN */ { 178,  78, 224,  53, 279, 0 },    /* jumps down from above */
+    /* JUGGERNAUT */ { 296,   0,   0,   0, 104, 0 },
+    /* MONOLITH   */ { 230, 126,   0,  28,  30, 0 },
+    /* MAGNETO    */ { 296,   0,   0,   0, 300, 0 },
+    /* the last   */ { 170,  83, 112,  28, 405, 0 },
+};
+static uint8_t coming;              /* row of the one on his way */
+
+static int stands_there(int row) { return COMES[row].until == 0; }
+
+/* the height so many pictures after he appeared */
+static int16_t drop(int row, uint8_t t) {
+    static const uint8_t NIMROD_Z[9] = { 255, 248, 213, 150, 67, 23, 14, 5, 0 };
+    static const uint8_t QUEEN_Z[6] = { 224, 216, 181, 118, 28, 0 };
+    const uint8_t *z = row == EN_NIMROD - EN_PYRO ? NIMROD_Z : QUEEN_Z;
+    int16_t u = COMES[row].until;
+    if (t >= u) return 0;
+    if (row == EN_WENDIGO - EN_PYRO || row == EN_MONOLITH - EN_PYRO) return (int16_t)((t * (u - t)) >> 2);
+    if (z == NIMROD_Z || row == EN_WHITEQUEEN - EN_PYRO) {
+        uint8_t k = 0;
+        while (t >= 12) { t -= 12; k++; }
+        return (int16_t)(z[k] - ((z[k] - z[k + 1]) * t * 21 >> 8));
+    }
+    if (row == 0) return (int16_t)(COMES[0].z - ((t * t * 46) >> 8));
+    return (int16_t)(COMES[row].z - t * 4);
+}
+
+static void entrance(Enemy *e, const AnimDef *ad) {
+    int row = coming, down = ENTER_SEEN + COMES[row].until;
+    e->enter++;
+    if (e->enter < ENTER_SEEN) return;
+    if (e->enter < (uint16_t)down) {
+        uint8_t t = (uint8_t)(e->enter - ENTER_SEEN);
+        int16_t left = (int16_t)(((int32_t)COMES[row].dx * (COMES[row].until - t)) / COMES[row].until);
+        e->x = (int16_t)(g_game.cam_lock_x + COMES[row].x + left);
+        e->z = drop(row, t);
+        if (row == EN_NIMROD - EN_PYRO && t == 41) set_state(e, EANIM_POSE);
+    } else if (e->enter == (uint16_t)down) {
+        e->x = (int16_t)(g_game.cam_lock_x + COMES[row].x);
+        e->z = 0;
+        if (e->state != EANIM_POSE) set_state(e, EANIM_POSE);
+        if (COMES[row].z || row == EN_WENDIGO - EN_PYRO || row == EN_MONOLITH - EN_PYRO) {
+            sfx_play(SFX_FALL, 3);
+            if (row != EN_NIMROD - EN_PYRO) g_game.screen_shake = 6;
+        }
+    }
+    if ((int)e->enter >= down + COMES[row].open) e->inside = 1;              /* from now on he can be hit */
+    if ((int)e->enter >= down + COMES[row].wait) { e->enter = 0; e->inside = 1; stand(e, 1); return; }
+    anim_step(ad, &e->anim_idx, &e->anim_timer, 1);
+    e->cur_fid = ENEMY_ANIM_TABLE[g_game.cast][e->role][e->state].start_fid + e->anim_idx;
 }
 
 static void enemy_update(int i) {
     Enemy *e = &g_enemies[i];
+    if (e->held) {                          /* the hero moves him; if something came between them, he falls */
+        if (--e->held == 0) { set_state(e, EANIM_DOWN); e->vx = e->vz = 0; }
+        else return;
+    }
+    if (e->flash_timer && e->enter) e->flash_timer--;
+    if (e->enter) { entrance(e, &ENEMY_ANIM_TABLE[g_game.cast][e->role][e->state]); return; }
     const EnemyDef *d = &DEFS[e->type];
     const AnimDef *ad = &ENEMY_ANIM_TABLE[g_game.cast][e->role][e->state];
     int attacking = e->state >= EANIM_ATK1 && e->state <= EANIM_ATK4;
@@ -496,7 +564,8 @@ static void enemy_update(int i) {
                          (int16_t)((g_game.frame * 7) & 63), 0, 0, 0, 11, 0);
                 sfx_play(SFX_EXPLODE, 6);
             }
-            if (!ended && e->ai_timer == 0) break;
+            if (e->tossed && e->z > 0) { if (e->tossed < 250) e->tossed++; break; }
+            if (!ended && e->ai_timer == 0 && !e->tossed) break;
             if (e->z > 0) break;
             e->ai_timer++;
             if (e->hp > 0) {                    /* a boss is up after a second, a soldier takes almost three */
@@ -543,6 +612,7 @@ static void enemy_update(int i) {
         if (sx > 302) e->x = g_game.cam_x + 302;
     }
     e->cur_fid = ENEMY_ANIM_TABLE[g_game.cast][e->role][e->state].start_fid + e->anim_idx;
+    if (e->tossed) e->cur_fid = ENEMY_ANIM_TABLE[g_game.cast][e->role][EANIM_HELD].start_fid + (e->tossed < 7 ? 1 : e->tossed < 15 ? 2 : 3);
 }
 
 /* A boss fights alone and has the enemies' colours to himself. Returns 1 when he may come. */
@@ -551,6 +621,14 @@ static int boss_enter(const Spawn *s) {
     for (int i = 0; i < MAX_FX; i++) if (g_fx[i].kind == FXK_SHOT || g_fx[i].kind == FXK_POWER || g_fx[i].kind == FXK_EXPLODE) g_fx[i].active = 0;
     if (g_game.cast != cast) render_cast(cast);
     spawn_enemy(4, s);
+    if (g_game.stage != 6 || s->type == EN_MAGNETO) {
+        Enemy *e = &g_enemies[4];
+        coming = g_game.stage == 7 ? 8 : (uint8_t)(s->type - EN_PYRO);
+        e->facing_left = 1;
+        e->x = (int16_t)(g_game.cam_lock_x + COMES[coming].x);
+        e->enter = stands_there(coming) ? ENTER_SEEN : 1;       /* those stand there when the camera arrives */
+        set_state(e, (stands_there(coming) || coming == 8) ? EANIM_POSE : EANIM_ENTER);
+    }
     if (g_game.stage == 7) { bgm_play(BGM_STAGE8); sfx_play(SFX_VOX_WELCOME, 10); }
     else {
         if (bgm_playing() != BGM_BOSS) bgm_play(BGM_BOSS);
@@ -607,7 +685,12 @@ void enemies_update(void) {
         if (g_game.cam_lock_x > from + 24) { g_game.go_arrow_timer = 250; sfx_play(SFX_SELECT, 3); }
         return;
     }
-    if (g_game.cam_x < g_game.cam_lock_x) return;
+    if (g_game.cam_x < g_game.cam_lock_x) {
+        /* a boss who stands waiting has to be there before he comes into view */
+        const Spawn *s = &SPAWNS[g_game.next];
+        if (s->type < EN_PYRO || (g_game.stage == 6 && s->type != EN_MAGNETO) || g_game.stage == 7 || !stands_there(s->type - EN_PYRO) ||
+            g_game.cam_x + 320 + 48 < g_game.cam_lock_x + COMES[s->type - EN_PYRO].x) return;
+    }
     g_game.wave_out = 1;
     g_game.go_arrow_timer = 0;
 }

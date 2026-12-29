@@ -89,7 +89,8 @@ def main():
     put_asset("SPR_TILES", (BUILD / "spr_tiles.bin").read_bytes(), 32)
     put_asset("STATIC_FX", (BUILD / "static_fx.bin").read_bytes(), 32)
     put_asset("TITLE", (BUILD / "title.bin").read_bytes(), 32)
-    put_asset("P2_LUTS", (BUILD / "p2_luts.bin").read_bytes(), 16)
+    put_asset("CAST_PENS", (BUILD / "cast_pens.bin").read_bytes(), 16)
+    put_asset("COMMON_FX", (BUILD / "common_fx.bin").read_bytes(), 32)
 
     stage_addrs = []
     for i in range(8):
@@ -119,7 +120,7 @@ def main():
     # Effects, and what the numbers in the songs stand for
     sfx = [str(s["blocks"]) for s in audio_meta["sfx"]]
     for k, v in audio_meta["moves"].items():     # which sound each hero's blows and jump kick make: the swing, and when it lands
-        lines.append(f"static const uint8_t HERO_{k.upper()}_SFX[6][4] = {{ " + ", ".join("{ " + ", ".join(map(str, r)) + " }" for r in v) + " };")
+        lines.append(f"static const uint8_t HERO_{k.upper()}_SFX[6][{len(v[0])}] = {{ " + ", ".join("{ " + ", ".join(map(str, r)) + " }" for r in v) + " };")
     lines.append(f"static const uint16_t SFX_BLOCKS[{len(sfx)}] = {{ " + ", ".join(sfx) + " };")
     lines.append(f"#define SND_SILENT {audio_meta['silent']}")
     lines.append(f"static const uint8_t YM_CODES[{len(audio_meta['codes'])}][2] = {{ "
@@ -162,6 +163,10 @@ def main():
     table("uint8_t CAST_TYPES", f"[{casts}][2]", sprites_meta["cast_types"])
     table("uint8_t CAST_GROUP", f"[{casts}]", sprites_meta["cast_group"])
     table("uint8_t STAGE_CAST", "[8]", sprites_meta["stage_cast"])
+    table("uint8_t HERO_DIST", "[6][32]", sprites_meta["hero_dist"])
+    table("uint8_t HERO_SERIES", "[6][24][3]", sprites_meta["hero_series"])
+    table("uint8_t HERO_SLANT", "[6][2][3]", sprites_meta["hero_slant"])
+    lines.append(f"#define FIRE_FROM {sprites_meta['fire_from']}")
     waves = json.loads((BUILD / "waves.json").read_text())
     table("Spawn SPAWNS", f"[{sum(map(len, waves))}]", [e for w in waves for e in w])
     table("uint16_t SPAWN_FIRST", "[9]", [sum(map(len, waves[:i])) for i in range(9)])

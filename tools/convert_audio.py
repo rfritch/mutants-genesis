@@ -54,8 +54,8 @@ VOICES = [
     ("VOX_DAZZLER", 0x0C8D36, 19999, 0.70),
 ]
 # event of the arcade -> effect here, for swings and blows
-EVENT_SFX = {0: "HIT", 1: "HIT_B", 2: "HIT", 3: "HIT_C", 4: "HIT_D", 0x3B: "HIT_C", 9: "SWING_WIDE", 10: "SWING"}
-HERO_MOVES = [0, 1, 3, 10]      # the arcade's numbers of the three blows and the jump kick (as in HERO_ANIMS)
+EVENT_SFX = {0x44: "SWING_WIDE", 0x45: "SWING_WIDE", 0x4C: "SWING_WIDE", 0: "HIT", 1: "HIT_B", 2: "HIT", 3: "HIT_C", 4: "HIT_D", 0x3B: "HIT_C", 9: "SWING_WIDE", 10: "SWING"}
+HERO_MOVES = [0, 1, 2, 3, 6, 7, 5, 10, 3, 12]      # the arcade's numbers of the blows, from BLOW0 to THROW as in HERO_ANIMS, then FLY
 
 # name, number of the song in the arcade's sound program, frames until it repeats (0 = plays once)
 SONGS = [
@@ -344,7 +344,7 @@ def main():
     print("Effects at half the rate:", ", ".join(halves))
     # which swing and which blow belongs to each hero's moves
     m68 = rom.rom68k
-    moves = {k: [[names.index(EVENT_SFX[m68[at + h * 16 + mv]]) for mv in HERO_MOVES] for h in range(6)] for k, at in (("swing", 0x275E8), ("hit", 0x2C7E2))}
+    moves = {k: [[names.index(EVENT_SFX[m68[at + h * 16 + (4 if h == 0 and mv == 5 else mv)]]) for mv in HERO_MOVES] for h in range(6)] for k, at in (("swing", 0x275E8), ("hit", 0x2C7E2))}
     n_sfx = len(table)
 
     drums = {k for k, v in use.items() if len({n["pitch"] for n in v}) <= 2}

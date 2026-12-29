@@ -28,8 +28,11 @@ enum {
 
 /* Hero animations (match HERO_ANIMS in tools/convert_sprites.py) */
 enum {
-    HANIM_IDLE = 0, HANIM_WALK, HANIM_JUMP, HANIM_JUMPKICK, HANIM_ATK1, HANIM_ATK2, HANIM_ATK3,
-    HANIM_HURT, HANIM_KNOCKDOWN, HANIM_GETUP, HANIM_POWER, HANIM_VICTORY, HANIM_COUNT
+    HANIM_IDLE = 0, HANIM_WALK, HANIM_JUMP, HANIM_FLY,
+    HANIM_BLOW0, HANIM_BLOW1, HANIM_BLOW2, HANIM_BLOW3, HANIM_BLOW6, HANIM_BLOW7,   /* the arcade's numbers */
+    HANIM_BACK, HANIM_STOMP, HANIM_THROW,
+    HANIM_HURT, HANIM_KNOCKDOWN, HANIM_GETUP, HANIM_POWER, HANIM_VICTORY, HANIM_WALKUP,
+    HANIM_BACKDOWN, HANIM_BACKUP, HANIM_COUNT       /* pictures of KNOCKDOWN and GETUP for someone hit from behind */
 };
 
 /* Enemy & Boss Type Indices (match ENEMY_DEFS in convert_sprites.py) */
@@ -50,7 +53,8 @@ enum {
 };
 
 /* Enemy animations (match ENEMY_STATES) */
-enum { EANIM_IDLE = 0, EANIM_WALK, EANIM_ATK1, EANIM_ATK2, EANIM_ATK3, EANIM_ATK4, EANIM_HURT, EANIM_DOWN, EANIM_GETUP, EANIM_COUNT };
+enum { EANIM_IDLE = 0, EANIM_WALK, EANIM_ATK1, EANIM_ATK2, EANIM_ATK3, EANIM_ATK4, EANIM_HURT, EANIM_DOWN, EANIM_GETUP,
+       EANIM_ENTER, EANIM_POSE, EANIM_HELD, EANIM_COUNT };
 
 /* Effect pictures per stage: the six powers, then COMMON_FX in tools/convert_sprites.py */
 enum {
@@ -73,6 +77,9 @@ typedef struct {
 /* What an effect object is */
 enum { FXK_POWER = 0, FXK_SHOT, FXK_SPARK, FXK_ORB, FXK_HEALTH, FXK_EXPLODE };
 
+/* A boss is on his way but not to be seen yet while Enemy.enter is below this */
+#define ENTER_SEEN 30
+
 /* Playfield vertical lane bounds (ground Y coordinate in 224px screen space: HUD is 0..31!) */
 #define LANE_Y_MIN  136
 #define LANE_Y_MAX  216
@@ -91,8 +98,9 @@ typedef struct {
     uint8_t  n_tiles;
     uint8_t  n_pieces;
     uint8_t  dur;           /* 1/60 s */
-    uint8_t  pad;
+    uint8_t  how;           /* SPR_*: where its tiles are */
 } SprFrame;
+enum { SPR_RAW = 0, SPR_PACKED, SPR_IN_RAM };
 
 typedef struct {
     int16_t  dx;
@@ -115,21 +123,28 @@ typedef struct {
     int16_t  x;             /* World X (pixels) */
     int16_t  y;             /* Ground Y (LANE_Y_MIN..LANE_Y_MAX) */
     int16_t  z;             /* Height above ground (>= 0) */
-    int16_t  vz;            /* Vertical jump velocity (8.8 or px/frame*4) */
+    int16_t  vz;            /* when he is thrown: quarters of a pixel */
     int16_t  vx;            /* Knockback / dash velocity */
     int16_t  hp;
     int16_t  max_hp;
     uint8_t  guard;         /* what he still takes before he goes down */
     uint8_t  lives;
     uint8_t  powers;        /* Mutant Power orbs (starts with 3!) */
-    uint8_t  combo_step;    /* 0, 1, 2 for 3-hit arcade combo! */
+    uint8_t  combo_step;    /* 0, 1, 2: the third blow brings him down */
+    uint8_t  series[3];     /* the three blows of this combo */
+    uint8_t  connected;     /* this one landed: only then another follows */
+    uint8_t  pressed;       /* pictures since the button was last pushed */
+    int8_t   go;            /* which way he jumps */
+    uint8_t  base_z;        /* where a flying kick began */
+    uint8_t  fx, fy;        /* quarters of a pixel of x and y */
+    uint8_t  victim;        /* whom he holds or stands on */
+    uint8_t  behind;        /* was hit from behind */
     uint8_t  anim_idx;
     uint8_t  anim_timer;
     uint8_t  state_timer;
     uint8_t  invuln_timer;  /* blinks */
     uint8_t  safe_timer;    /* the moment after a blow */
     uint8_t  hit_done;
-    uint8_t  atk_buf;       /* Buffered attack input for crisp combos */
     uint32_t score;
     uint16_t cur_fid;
 } Player;
@@ -169,6 +184,9 @@ typedef struct {
     uint8_t  contacts;
     uint8_t  chain, chain_n;
     uint8_t  air;           /* Magneto floats */
+    uint8_t  held;          /* a hero has him in his hands */
+    uint8_t  tossed;        /* flies through the air since then: so long */
+    uint16_t enter;         /* a boss is making his entrance: how long already */
     uint8_t  fx, fy;        /* fractions of x and y */
     int16_t  mx, my;        /* steps, 1/256 pixel */
     int16_t  mark, mark_y;  /* where something is about to happen */

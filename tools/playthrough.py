@@ -15,7 +15,8 @@ from emu import Emu
 
 NAMES = ['Cyclops', 'Colossus', 'Wolverine', 'Storm', 'Nightcrawler', 'Dazzler']
 TITLE, SELECT, INTRO, PLAY, CLEAR, OVER, ENDING = range(7)
-P_IDLE, P_WALK, P_JUMP, P_JKICK, P_ATK1, P_ATK2, P_ATK3, P_HURT, P_KNOCK, P_GETUP, P_POWER, P_VICTORY = range(12)
+P_IDLE, P_WALK, P_JUMP, P_FLY, P_BLOW = range(5)
+P_THROW, P_HURT, P_KNOCK, P_GETUP, P_POWER, P_VICTORY, P_WALKUP = range(12, 19)
 E_IDLE, E_WALK, E_ATK1, E_ATK2, E_ATK3, E_ATK4, E_HURT, E_DOWN, E_GETUP = range(9)
 SHOT, ORB, HEALTH = 1, 3, 4
 FPS = 60        # PicoDrive gives 735 sound samples a picture at 44100 Hz
@@ -25,7 +26,7 @@ class Bot:
     def __init__(self, e, hero, seed):
         self.e, self.hero, self.r = e, hero, random.Random(seed)
         self.cool = self.jump_dir = 0
-        self.last, self.side = set(), 14
+        self.last, self.side = set(), 7
 
     def tap(self, k):
         """A button only counts when it was up the frame before."""
@@ -35,7 +36,7 @@ class Bot:
         e, g = self.e, lambda n: self.e.get('p', n)
         x, y, st, hp, cam = g('x'), g('y'), g('state'), g('hp'), e.get('g', 'cam_x')
         left = bool(g('facing_left'))
-        if st in (P_HURT, P_KNOCK, P_GETUP, P_POWER, P_VICTORY): return set()
+        if st in (P_THROW, P_HURT, P_KNOCK, P_GETUP, P_POWER, P_VICTORY): return set()
         foes = [(e.get('e', 'x', i), e.get('e', 'y', i), e.get('e', 'state', i), e.get('e', 'is_boss', i))
                 for i in range(5) if e.get('e', 'active', i) and e.get('e', 'hp', i) > 0]
         up = [f for f in foes if f[2] not in (E_DOWN, E_GETUP)]
@@ -43,9 +44,9 @@ class Bot:
         fx = [(e.get('f', 'kind', i), e.get('f', 'x', i), e.get('f', 'y', i), e.get('f', 'vx', i)) for i in range(6) if e.get('f', 'active', i)]
 
         # in the air: kick when somebody is in reach
-        if st in (P_JUMP, P_JKICK):
+        if st in (P_JUMP, P_FLY):
             out = {'RIGHT'} if self.jump_dir > 0 else {'LEFT'} if self.jump_dir < 0 else set()
-            if st == P_JUMP and any(-10 <= (f[0] - x) * (-1 if left else 1) <= 58 and abs(f[1] - y) <= 18 for f in up): out |= self.tap('B')
+            if st == P_JUMP and any(10 <= (f[0] - x) * (-1 if left else 1) <= 70 and abs(f[1] - y) <= 7 for f in up): out |= self.tap('B')
             return out
 
         # mutant power: when surrounded, on the boss, or in need
@@ -61,7 +62,7 @@ class Bot:
                 t = (abs(x - sx) - 18) / abs(vx)
                 if t < 5:
                     self.jump_dir = 0
-                    return self.tap('C') if st in (P_IDLE, P_WALK) else set()
+                    return self.tap('C') if st in (P_IDLE, P_WALK, P_WALKUP) else set()
                 if t < 26: return {'DOWN' if (y >= sy and y < 208) or y < 144 else 'UP'}
 
         # things to pick up, when nobody is close
@@ -74,23 +75,23 @@ class Bot:
             if out: return out
         if not up: return set() if foes else {'RIGHT'}
 
-        # the nearest one, the lane counting double. Blows reach 18 lanes, theirs start within 12: hit from beside their lane
+        # the nearest one, the lane counting double. Blows reach 8 lanes, most of theirs start within 6: hit from beside their lane
         f = min(up, key=lambda f: abs(f[0] - x) + 2 * abs(f[1] - y) + (0 if cam < f[0] < cam + 320 else 60))
         dx, dy = f[0] - x, f[1] - y
         ahead = dx * (-1 if left else 1)
-        if st in (P_ATK1, P_ATK2, P_ATK3): return self.tap('B') if ahead > -14 and self.r.random() < 0.7 else set()
+        if P_BLOW <= st < P_THROW: return self.tap('B') if ahead > -14 and self.r.random() < 0.7 else set()
         if self.r.random() < 0.02: self.side = -self.side
         if not 138 <= f[1] + self.side <= 214: self.side = -self.side
         want = f[1] + self.side
-        if abs(dx) <= 54 and abs(dy) <= 18:
+        if abs(dx) <= 54 and abs(dy) <= 8:
             return self.tap('B') if ahead >= 0 else {'RIGHT' if dx > 0 else 'LEFT'}
-        if 70 < abs(dx) < 105 and abs(dy) < 14 and st in (P_IDLE, P_WALK) and self.r.random() < 0.06:
+        if 70 < abs(dx) < 105 and abs(dy) < 7 and st in (P_IDLE, P_WALK) and self.r.random() < 0.06:
             self.jump_dir = 1 if dx > 0 else -1
             return self.tap('C')
         out = set()
-        if abs(want - y) > 3: out.add('DOWN' if want > y else 'UP')
-        if abs(dx) > 50 and (abs(dx) > 96 or abs(want - y) <= 6): out.add('RIGHT' if dx > 0 else 'LEFT')
-        elif abs(dx) < 30 and abs(dy) > 18: out.add('LEFT' if dx > 0 else 'RIGHT')
+        if abs(want - y) > 1: out.add('DOWN' if want > y else 'UP')
+        if abs(dx) > 50 and (abs(dx) > 96 or abs(want - y) <= 3): out.add('RIGHT' if dx > 0 else 'LEFT')
+        elif abs(dx) < 30 and abs(dy) > 12: out.add('LEFT' if dx > 0 else 'RIGHT')
         return out
 
     def pads(self, mode, t):

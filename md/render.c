@@ -158,12 +158,33 @@ typedef struct {
     uint32_t tile_off;      /* what is in video memory */
     uint16_t fid;           /* the frame to draw; NO_FID = nothing usable loaded */
     uint8_t  remap;
-    uint32_t job_off;       /* player 2's colours: conversion in progress */
-    uint16_t job_done;
+    uint32_t job_off;       /* being unpacked or getting player 2's colours */
+    uint16_t job_done;      /* tiles */
+    const uint8_t *job_rows;
 } Slot;
 static Slot slots[NUM_VRAM_SLOTS];
-static uint8_t p2_buf[78 * 32] __attribute__((aligned(4)));
-static uint8_t fx_buf[112 * 32] __attribute__((aligned(4)));
+static uint8_t slot_buf[(78 + 78 + 154 + 112) * 32] __attribute__((aligned(4)));    /* pictures being unpacked: players, boss, power */
+static uint8_t common_fx[COMMON_FX_LEN] __attribute__((aligned(4)));                /* shots and explosions in the colours of now */
+static uint16_t common_done;
+
+static uint8_t *slot_room(int s) { return slot_buf + (uint16_t)(s == SLOT_P1 ? 0 : s == SLOT_P2 ? 78 : s == SLOT_FX0 ? 310 : 156) * 32; }
+
+/* Colours are changed by a table for two pixels at once; it is made of the 16 pens that build.py stores */
+typedef struct { uint8_t which, lut[256]; } Lut;
+static Lut lut_p2, lut_fx, lut_fire;
+static const uint8_t *lut_get(Lut *l, uint8_t n) {      /* n: 0 effects, 1 fire, 2.. heroes */
+    uint8_t which = (uint8_t)(g_game.cast * 8 + n + 1);
+    if (l->which != which) {
+        const uint8_t *pen = (const uint8_t *)CAST_PENS_ADDR + ((uint16_t)(g_game.cast * 8 + n) << 4);
+        uint8_t *o = l->lut;
+        for (int i = 0; i < 16; i++) {
+            uint8_t hi = (uint8_t)(pen[i] << 4);
+            for (int j = 0; j < 16; j++) *o++ = hi | pen[j];
+        }
+        l->which = which;
+    }
+    return l->lut;
+}
 
 void render_slot_clear(int s) {
     slots[s].tile_off = 0xFFFFFFFFUL; slots[s].job_off = 0xFFFFFFFFUL; slots[s].fid = NO_FID; slots[s].remap = 255;
@@ -183,7 +204,49 @@ static void remap_bytes(const uint8_t *src, uint8_t *dst, const uint8_t *lut, ui
         : "+a"(src), "+a"(dst), "+a"(lut), "+d"(loops) : : "d0", "cc", "memory");
 }
 
-#define REMAP_STEP (40 * 32)    /* per frame, so the conversion never takes more than a quarter of it */
+/* tiles stored as a byte that tells which rows hold anything, and those rows */
+static const uint8_t *unpack(const uint8_t *mask, const uint8_t *rows, uint8_t *dst, uint16_t tiles) {
+    uint16_t n = (uint16_t)(tiles - 1);
+    __asm__ volatile(
+        "moveq #0,%%d1\n"
+        "1: move.b (%0)+,%%d0\n"
+        "cmp.b #0xFF,%%d0\n"
+        "bne.s 2f\n"
+        ".rept 8\n"
+        "move.l (%1)+,(%2)+\n"
+        ".endr\n"
+        "dbra %3,1b\n"
+        "bra.s 9f\n"
+        "2:\n"
+        ".rept 8\n"
+        "add.b %%d0,%%d0\n"
+        "bcc.s 3f\n"
+        "move.l (%1)+,(%2)+\n"
+        "bra.s 4f\n"
+        "3: move.l %%d1,(%2)+\n"
+        "4:\n"
+        ".endr\n"
+        "dbra %3,1b\n"
+        "9:\n"
+        : "+a"(mask), "+a"(rows), "+a"(dst), "+d"(n) : : "d0", "d1", "cc", "memory");
+    return rows;
+}
+
+#define REMAP_STEP 40           /* tiles per frame, so the conversion never takes more than a quarter of it */
+#define UNPACK_STEP 80
+#define BOTH_STEP 32
+
+/* the common effects follow the colours of whoever is on screen, a few tiles at a time */
+static void common_step(uint16_t tiles) {
+    while (tiles && common_done < COMMON_FX_LEN) {
+        uint16_t end = common_done < FIRE_FROM ? FIRE_FROM : COMMON_FX_LEN, n = (uint16_t)(end - common_done);
+        const uint8_t *lut = common_done < FIRE_FROM ? lut_get(&lut_fx, 0) : lut_get(&lut_fire, 1);
+        if (n > tiles * 32) n = (uint16_t)(tiles * 32);
+        remap_bytes((const uint8_t *)COMMON_FX_ADDR + common_done, common_fx + common_done, lut, n);
+        common_done += n;
+        tiles -= n >> 5;
+    }
+}
 
 static void slot_want(int s, uint16_t fid, uint8_t remap) {
     Slot *sl = &slots[s];
@@ -191,16 +254,24 @@ static void slot_want(int s, uint16_t fid, uint8_t remap) {
     if (fr->n_tiles == 0 || (sl->tile_off == fr->tile_off && sl->remap == remap)) { sl->fid = fid; return; }
     uint16_t bytes = (uint16_t)fr->n_tiles * 32;
     uint32_t src = SPR_TILES_ADDR + fr->tile_off;
-    if (remap < 6) {
-        uint8_t *buf = (s == SLOT_FX0) ? fx_buf : p2_buf;
-        const uint8_t *lut = (const uint8_t *)(P2_LUTS_ADDR + ((uint32_t)g_game.cast * 6 + remap) * 256);
-        if (sl->job_off != fr->tile_off) { sl->job_off = fr->tile_off; sl->job_done = 0; }
-        if (sl->job_done < bytes) {
-            uint16_t n = bytes - sl->job_done;
-            if (n > REMAP_STEP) n = REMAP_STEP;
-            remap_bytes((const uint8_t *)src + sl->job_done, buf + sl->job_done, lut, n);
+    if (fr->how == SPR_IN_RAM) {
+        if (common_done < (uint16_t)fr->tile_off + bytes) return;
+        src = (uint32_t)(common_fx + (uint16_t)fr->tile_off);
+    } else if (remap < 6 || fr->how == SPR_PACKED) {
+        uint8_t *buf = slot_room(s);
+        if (sl->job_off != fr->tile_off) {
+            sl->job_off = fr->tile_off; sl->job_done = 0;
+            sl->job_rows = (const uint8_t *)src + ((fr->n_tiles + 1) & ~1);
+        }
+        if (sl->job_done < fr->n_tiles) {
+            uint16_t n = fr->n_tiles - sl->job_done, max = remap >= 6 ? UNPACK_STEP : fr->how == SPR_PACKED ? BOTH_STEP : REMAP_STEP;
+            uint8_t *to = buf + sl->job_done * 32;
+            const uint8_t *from = (const uint8_t *)src + sl->job_done * 32;
+            if (n > max) n = max;
+            if (fr->how == SPR_PACKED) { sl->job_rows = unpack((const uint8_t *)src + sl->job_done, sl->job_rows, to, n); from = to; }
+            if (remap < 6) remap_bytes(from, to, lut_get(&lut_p2, (uint8_t)(2 + remap)), n * 32);
             sl->job_done += n;
-            if (sl->job_done < bytes) return;
+            if (sl->job_done < fr->n_tiles) return;
         }
         src = (uint32_t)buf;
     }
@@ -365,7 +436,7 @@ static void hud_player(int i, int x) {
     if (hud_hero[i] != p->hero_id) {
         uint32_t src = PORTRAITS32_ADDR + (uint32_t)p->hero_id * 512;
         if (!own) {
-            remap_bytes((const uint8_t *)src, portrait_buf, (const uint8_t *)(P2_LUTS_ADDR + ((uint32_t)g_game.cast * 6 + p->hero_id) * 256), 512);
+            remap_bytes((const uint8_t *)src, portrait_buf, lut_get(&lut_p2, (uint8_t)(2 + p->hero_id)), 512);
             src = (uint32_t)portrait_buf;
         }
         dma_put(src, (uint16_t)((i ? TILE_P2_PORTRAIT : TILE_P1_PORTRAIT) * 32), 256, 2, 0);
@@ -434,6 +505,7 @@ void render_cast(uint8_t cast) {
     /* whatever is converted to these colours has to be converted again; until then the old picture stays */
     slots[SLOT_P2].tile_off = slots[SLOT_P2].job_off = 0xFFFFFFFFUL;
     render_slot_clear(SLOT_FX0); render_slot_clear(SLOT_FX1);
+    common_done = 0;
     hud_hero[1] = 255;
 }
 
@@ -469,6 +541,8 @@ void render_load_stage(uint8_t s) {
 
     g_game.cast = (s == 7) ? (uint8_t)(3 + EN_MAGNETO) : STAGE_CAST[s];
     cast_new = 0;
+    common_done = 0;
+    common_step(COMMON_FX_LEN / 32);
     uint32_t fx = static_fx();
     vdp_dma_vram(fx, TILE_SPARKS * 32, 27 * 16);
     vdp_dma_vram(fx + 27 * 32, TILE_PILL * 32, 12 * 16);
@@ -501,6 +575,7 @@ void render_prepare(void) {
         dma_put(fx + 39 * 32, TILE_DOME * 32, 4 * 16, 2, 0);
         cast_new = 0;
     }
+    if (common_done < COMMON_FX_LEN) common_step(24);
     if ((g_game.frame & 3) == 0) render_hud();
     scr_send();
 
@@ -552,12 +627,12 @@ void render_prepare(void) {
         int k = items[i].idx;
         if (items[i].kind == 0) {
             Player *p = &g_players[k];
-            if (p->invuln_timer && p->state != HANIM_POWER && p->state != HANIM_KNOCKDOWN && (p->invuln_timer & 7) > 4) continue;
+            if (p->invuln_timer && p->state != HANIM_POWER && p->state != HANIM_THROW && p->state != HANIM_KNOCKDOWN && (p->invuln_timer & 7) > 4) continue;
             uint8_t pal = (k == 0 || p->hero_id == g_players[0].hero_id) ? 2 : 3;
             sat_picture(SLOT_P1 + k, p->x - g_game.cam_x, p->y - p->z, p->facing_left, pal);
         } else if (items[i].kind == 1) {
             Enemy *e = &g_enemies[k];
-            if (e->flash_timer & 2) continue;
+            if ((e->flash_timer & 2) || (e->enter && e->enter < ENTER_SEEN)) continue;
             sat_picture(SLOT_EN0 + k, e->x - g_game.cam_x, e->y - e->z, e->facing_left, 3);
         } else {
             FxObj *f = &g_fx[k];
@@ -587,7 +662,7 @@ void render_prepare(void) {
     }
     for (int i = 0; i < MAX_PLAYERS; i++) if (g_players[i].active)
         sat_push(g_players[i].x - g_game.cam_x - 16, g_players[i].y - 4, 0x0C, TILE_ATTR(3, 1, 0, 0, TILE_SHADOW));
-    for (int i = 0; i < MAX_ENEMIES; i++) if (g_enemies[i].active) {
+    for (int i = 0; i < MAX_ENEMIES; i++) if (g_enemies[i].active && !(g_enemies[i].enter && g_enemies[i].enter < ENTER_SEEN)) {
         Enemy *e = &g_enemies[i];
         int16_t w = e->is_boss ? 10 : 0;
         sat_push(e->x - g_game.cam_x - 16 - w, e->y - 4, 0x0C, TILE_ATTR(3, 1, 0, 0, TILE_SHADOW));
@@ -739,7 +814,9 @@ void render_select_refresh(void) {
 /* ------------------------------------------------------------------ stage card and ending: two figures side by side */
 static void figure(int slot, uint16_t fid, int x, int y, uint8_t left, uint8_t pal) {
     const SprFrame *fr = &((const SprFrame *)SPR_FRAMES_ADDR)[fid];
-    vdp_dma_vram(SPR_TILES_ADDR + fr->tile_off, (uint16_t)(SLOT_TILE[slot] * 32), fr->n_tiles * 16);
+    const uint8_t *src = (const uint8_t *)SPR_TILES_ADDR + fr->tile_off;
+    unpack(src, src + ((fr->n_tiles + 1) & ~1), slot_buf, fr->n_tiles);
+    vdp_dma_vram((uint32_t)slot_buf, (uint16_t)(SLOT_TILE[slot] * 32), fr->n_tiles * 16);
     slots[slot].fid = fid;
     sat_picture(slot, x, y, left, pal);
     slots[slot].fid = NO_FID;

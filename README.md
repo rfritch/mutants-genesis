@@ -15,7 +15,8 @@ Six heroes with their mutant powers, all eight stages at full length, eight boss
 continues, title, hero select and ending, and the arcade's own songs.
 
 Read from the arcade's program rather than made up: the colour every character wears, who comes when and how many, how soldiers
-and bosses move, choose and time their attacks, what every blow takes and when somebody goes down, what a mutant power costs, and what can be
+and bosses move, choose and time their attacks, how the bosses make their entrances, how fast the heroes walk and jump, which blows make up
+their combos with the reach and timing of each, what every blow takes and when somebody goes down, what a mutant power costs, and what can be
 picked up. With one player nothing can: the arcade only sends the few soldiers
 who carry health or a power when two or more play.
 
@@ -26,10 +27,10 @@ What the arcade has and this doesn't:
 - Gun turrets, wasps, plants, slime, bats, fish and the two bosses halfway through stages 3 and 4. Where the arcade sends a third kind of
   soldier, one of the stage's two takes his place.
 - Enemies follow the arcade's rules, not its every step. In a one-minute duel (`tools/arcade.py`) most kinds knock a hero down about as
-  often as in the arcade. Nimrod and the big Sentinel strike more often here, and Magneto stays closer.
-- Some attacks are simplified: flames, Monolith's magic and what the big Sentinel leaves behind are drawn with the common explosion, and
-  bosses walk in instead of making their entrances.
-- The heroes' own speed, reach and timing, and the score, were written for this version.
+  often as in the arcade. Nimrod strikes more often here, and Magneto stays closer.
+- Some attacks are simplified: flames, Monolith's magic and what the big Sentinel leaves behind are drawn with the common explosion.
+- Wendigo and Monolith leap in from the edge of the screen; how the arcade ends their entrances was never seen, so that part is a guess.
+- The reach of one or two of Cyclops's blows is estimated, and Dazzler cannot throw anybody. The score was written for this version.
 - About a fifth of the drum hits and a quarter of the sampled instrument notes are left out; samples play at 11 kHz.
 
 ## Build
@@ -54,7 +55,12 @@ Tested in PicoDrive; a short look in BlastEm. **Never tried on a real console**,
 | Button | Action |
 |---|---|
 | D-pad | Walk |
-| B | Attack: three blows in a row; in the air a kick |
+| B | Attack: three blows in a row, as long as each one lands. Which ones depends on the distance |
+| Up or down + direction + B | Other blows to begin with |
+| B, close to a Sentinel | Sometimes a throw |
+| B, somebody behind you | Sometimes a kick backwards |
+| B, standing at somebody on the ground | Tread on him |
+| C, then B | Flying kick |
 | C | Jump |
 | A | Mutant power: costs one of the blue balls, or 3 of the 10 points of health when none is left. On the title: pick the first stage |
 | Start | Start, pause, join as second player |
@@ -71,7 +77,8 @@ One player: full speed nearly always. Two players: a few frames are lost, fewer 
   length of the stages here.
 - **Fighting:** the arcade counts twice. A blow first wears down a guard; only when that is gone its owner falls, and only then the health
   bar gets shorter. `enemies.c` has a table of all attacks with their moment of contact, length, reach and damage, measured with
-  `arcade68k.c`, a small 68000 interpreter that runs the arcade's own program.
+  `arcade68k.c`, a small 68000 interpreter that runs the arcade's own program. `combat.c` has the same for the heroes. A blow reaches eight
+  steps up or down the street, so one has to line up with an enemy.
 - **Colours:** the two kinds of soldier of a stage share one palette. A boss fights alone, so the palette is swapped for his own. Where two
   stages have the same soldiers in different colours, the pictures are stored once and arranged so that both sets of colours fit. The status bar has colours of its own, switched
   while the picture is being drawn.
