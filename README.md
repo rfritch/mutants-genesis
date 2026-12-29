@@ -60,6 +60,8 @@ One player: full speed nearly always. Two players: a few frames are lost, about 
   while the picture is being drawn.
 - **Music:** `soundlog.c` runs the arcade's sound program and records what it tells its two sound chips. The synthesizer part goes to five
   FM voices. Drums and sampled instruments are played by the Z80, which mixes four streams at 11 kHz.
+- **Effects:** which blow, shot or power makes which sound was read from the arcade's program. Lasers and powers come from its FM chip, so
+  `ym2151.c` plays them into samples while building.
 
 | | |
 |---|---|

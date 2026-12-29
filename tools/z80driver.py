@@ -7,7 +7,7 @@ The ring holds about 20 ms, so that the Z80 can stay away from the cartridge whi
 
 Z80 RAM:  1C00 register queue, 4 bytes each: port (0 or 2), register, value, -     1D00 ring buffer
   1F00 queue write position   1F01 DMA flag   1F04-1F07 "new sample" flags   1F08 + 8*n new sample for stream n
-       (bank, pointer, blocks of 16 samples, step fraction, step)
+       (bank, pointer, blocks of 16 samples, step fraction, step; on the effects stream a step of 0 means half speed)
   1F40 + 8*n playing   1F60 1F61 step remainders   1F62 ring write pointer   1F64 queue read pointer   1F70 silence"""
 
 PERIOD, OUT_T = 325, 26
@@ -160,12 +160,20 @@ def build():
     e2 = a.t
     alive(3, "E3"); t = a.t
     begin(3); pointers(3)
+    a.safe(27); ld_a(CUR + 30); i(4, 0xB7); i(10, 0xCA, "HALF"); half = a.t
     for _ in range(16): a.safe(31); i(7, 0x1A); i(7, 0x86); i(7, 0x12); i(4, 0x1C); i(6, 0x23)
     a.safe(16); st_hl(CUR + 25)
     a.join(t); a.label("E3", t)
+    e3 = a.t
     a.safe(33); ld_a(WP); i(7, 0xC6, 16); st_a(WP)
     a.out(); a.pad(E0 - 10); i(10, 0xC3, "SLOT")
     a.label("LATE", late); a.pad(e2 - 10 - late); i(10, 0xC3, "E2")
+    a.label("HALF", half)                       # step 0: every sample counts twice (deep effects, stored at half the rate)
+    for _ in range(8):
+        for _ in range(2): a.safe(25); i(7, 0x1A); i(7, 0x86); i(7, 0x12); i(4, 0x1C)
+        a.safe(6); i(6, 0x23)
+    a.safe(16); st_hl(CUR + 25)
+    a.join(e3 - 10); i(10, 0xC3, "E3")
     code = a.done()
     build.labels = a.lab
     assert len(code) < QUEUE, len(code)

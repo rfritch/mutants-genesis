@@ -24,34 +24,38 @@ LOGS = BUILD / "soundlog"
 RATE = z80driver.RATE
 FPS = 59.9227
 
-# Curated real K054539 arcade SFX & iconic voice clips from 065-a06.1f + Z80 directory (0x3F5F..0x4C00)
-# Format: (sfx_id, name, pcm_addr, stype, src_rate, max_sec)
-ARCADE_SAMPLES = [
-    (0,  "PUNCH",       0x000000, 0x08, 42000, 0.35),  # Crisp arcade melee hit impact
-    (1,  "HEAVY_HIT",   0x00247F, 0x08, 36000, 0.45),  # Heavy combo finisher impact
-    (2,  "SWING",       0x0549AA, 0x08, 39750, 0.22),  # Fast punch/claw whoosh
-    (3,  "EXPLODE",     0x0146F9, 0x08, 36000, 0.55),  # Sentinel explosion / crash
-    (4,  "MUTANT_PWR",  0x08373A, 0x08, 27000, 0.95),  # Mutant power energy blast
-    (5,  "LASER",       0x052FC2, 0x08, 40500, 0.35),  # Optic blast / Sentinel laser
-    (6,  "HURT",        0x0048D5, 0x08, 44000, 0.35),  # Impact / knockback grunt
-    (7,  "PICKUP",      0x09E1A9, 0x08, 25157, 0.32),  # Orb / health pickup chime
-    (8,  "SELECT",      0x09F2A0, 0x08, 31720, 0.16),  # Menu / hero select confirm
-    (9,  "JUMP",        0x04FFD7, 0x08, 39000, 0.25),  # Jump / dash whoosh
-    (10, "BOSS_ROAR",   0x086EDF, 0x08, 27000, 1.35),  # Boss / Wendigo / Colossus roar
-    # Voices: addresses and pitch as the arcade's sound program plays them, words checked with speech recognition.
-    # Several addresses are said one after the other
-    (11, "VOX_WELCOME", (0x15E40A, 0x160FBC), 0x08, 19999, 1.30),   # "Welcome! To die!" (Magneto)
-    (12, "VOX_LAUGH",   0x14EC19, 0x08, 19999, 2.05),  # evil laughter, for the other bosses
-    (13, "VOX_XMEN",    0x1844B9, 0x08, 19500, 1.15),  # "X-Men!"
-    (14, "VOX_KO",      0x0BC4C1, 0x08, 15000, 1.15),  # a boss goes down
-    (15, "VOX_NICE",    0x108332, 0x08, 20062, 0.75),  # "Nice job!"
-    (16, "VOX_CYCLOPS", 0x0C0000, 0x08, 19999, 0.65),  # the heroes' names, in the order of HERO_*
-    (17, "VOX_COLOSSUS", 0x0C192D, 0x08, 19999, 0.70),
-    (18, "VOX_WOLVERINE", 0x0C3445, 0x08, 19999, 0.86),
-    (19, "VOX_STORM",   0x0C5556, 0x08, 19999, 0.64),
-    (20, "VOX_NIGHTCRAWLER", 0x0C6DF8, 0x08, 19999, 0.81),
-    (21, "VOX_DAZZLER", 0x0C8D36, 0x08, 19999, 0.70),
+# Effects: name, code in the arcade's sound program, seconds, seconds skipped at the start.
+# Which move plays which code was read from the arcade's program: events (table at 0x3816: event -> code), swings per hero and move
+# (0x275E8), blows that land (0x2C7E2), blows a hero takes (0x271A2), the six powers (0xC08A).
+EFFECTS = [
+    ("HIT", 0x50, 0.31, 0), ("HIT_B", 0x51, 0.33, 0), ("HIT_C", 0x53, 0.34, 0), ("HIT_D", 0x54, 0.32, 0),   # blows that land
+    ("SWING", 0x56, 0.28, 0), ("SWING_WIDE", 0x55, 0.42, 0),
+    ("FALL", 0x57, 0.48, 0),                                    # a body meets the floor
+    ("EXPLODE", 0x5D, 0.95, 0),
+    ("CYCLOPS", 0x58, 0.75, 0), ("COLOSSUS", 0x19, 1.1, 0), ("WOLVERINE", 0x30, 1.15, 0.2),                 # the mutant powers
+    ("STORM", 0x37, 1.3, 0.55), ("NIGHTCRAWLER", 0x2A, 0.95, 0), ("DAZZLER", 0x45, 1.4, 0.55),
+    ("LASER", 0x0E, 0.7, 0), ("HOVER", 0x1D, 0.5, 0), ("FIRE", 0x08, 1.0, 0), ("ROCK", 0x23, 0.8, 0), ("BOLT", 0x47, 0.75, 0),
+    ("ORB", 0x4C, 0.85, 0), ("HEAL", 0x4B, 0.75, 0), ("SELECT", 0xC5, 0.25, 0),
+    ("HURT_M", 0x6E, 0.30, 0), ("HURT_F", 0xBC, 0.42, 0), ("DIE_M", 0x73, 1.1, 0), ("DIE_F", 0xBF, 1.3, 0),
+    ("SHOUT_M", 0xBD, 0.45, 0), ("SHOUT_F", 0xBE, 0.42, 0), ("BOSS_HURT", 0xB7, 0.55, 0),
 ]
+# Voices: address (several are said one after the other), rate and seconds, words checked with speech recognition
+VOICES = [
+    ("VOX_WELCOME", (0x15E40A, 0x160FBC), 19999, 1.30),     # "Welcome! To die!" (Magneto)
+    ("VOX_LAUGH",   0x14EC19, 19999, 2.05),                 # evil laughter, for the other bosses
+    ("VOX_XMEN",    0x1844B9, 19500, 1.15),                 # "X-Men!"
+    ("VOX_KO",      0x0BC4C1, 15000, 1.15),                 # a boss goes down
+    ("VOX_NICE",    0x108332, 20062, 0.75),                 # "Nice job!"
+    ("VOX_CYCLOPS", 0x0C0000, 19999, 0.65),                 # the heroes' names, in the order of HERO_*
+    ("VOX_COLOSSUS", 0x0C192D, 19999, 0.70),
+    ("VOX_WOLVERINE", 0x0C3445, 19999, 0.86),
+    ("VOX_STORM",   0x0C5556, 19999, 0.64),
+    ("VOX_NIGHTCRAWLER", 0x0C6DF8, 19999, 0.81),
+    ("VOX_DAZZLER", 0x0C8D36, 19999, 0.70),
+]
+# event of the arcade -> effect here, for swings and blows
+EVENT_SFX = {0: "HIT", 1: "HIT_B", 2: "HIT", 3: "HIT_C", 4: "HIT_D", 0x3B: "HIT_C", 9: "SWING_WIDE", 10: "SWING"}
+HERO_MOVES = [0, 1, 3, 10]      # the arcade's numbers of the three blows and the jump kick (as in HERO_ANIMS)
 
 # name, number of the song in the arcade's sound program, frames until it repeats (0 = plays once)
 SONGS = [
@@ -85,14 +89,20 @@ def decode(pcm, a, ty, n):
     return np.frombuffer(pcm, np.int8, n, a).astype(float)
 
 
-def resample(x, src_rate, dst_rate):
+def resample(x, src_rate, dst_rate, taps=24):
     if dst_rate < src_rate:         # take away what the lower rate can't hold
         fc = 0.46 * dst_rate / src_rate
-        k = np.arange(-24, 25)
-        h = 2 * fc * np.sinc(2 * fc * k) * np.hamming(49)
-        x = np.convolve(np.pad(x, 24), h / h.sum(), "valid")
+        k = np.arange(-taps, taps + 1)
+        h = 2 * fc * np.sinc(2 * fc * k) * np.hamming(2 * taps + 1)
+        x = np.convolve(np.pad(x, taps), h / h.sum(), "valid")
     n = max(16, int(len(x) * dst_rate / src_rate))
     return np.interp(np.arange(n) * src_rate / dst_rate, np.arange(len(x)), x)
+
+
+def upper(x):
+    """How much of a sound lies in the upper half of its band."""
+    sp = np.abs(np.fft.rfft(x)) ** 2
+    return float(sp[int(len(sp) * 0.46):].sum() / sp.sum())
 
 
 def fade(x, n):
@@ -131,10 +141,31 @@ def record(rom):
     LOGS.mkdir(parents=True, exist_ok=True)
     exe = LOGS / "soundlog.exe"
     subprocess.run([host_gcc(), "-O2", "-w", "-o", str(exe), str(ROOT / "tools/soundlog.c")], check=True)
+    subprocess.run([host_gcc(), "-O2", "-w", "-o", str(LOGS / "ym2151.exe"), str(ROOT / "tools/ym2151.c"), "-lm"], check=True)
     (LOGS / "z80.bin").write_bytes(rom.z80); (LOGS / "pcm.bin").write_bytes(rom.pcm)
     run = [subprocess.Popen([str(exe), str(LOGS / "z80.bin"), str(LOGS / "pcm.bin"),
                              str(int((2 * loop / FPS if loop else 20) + 40)), str(code), "0", str(LOGS / name)]) for name, code, loop in SONGS]
     assert all(p.wait() == 0 for p in run)
+
+
+def record_effect(args):
+    """One effect as the arcade plays it: FM voices and samples together, at 62500 Hz."""
+    pcm, (name, code, sec, skip) = args
+    fn = LOGS / f"fx_{code:02x}"; raw = LOGS / f"fx_{code:02x}.raw"
+    subprocess.run([str(LOGS / "soundlog.exe"), str(LOGS / "z80.bin"), str(LOGS / "pcm.bin"), "6", str(code), "0", str(fn)], check=True)
+    subprocess.run([str(LOGS / "ym2151.exe"), str(fn), "1", "4", str(raw)], check=True)
+    x = np.fromfile(raw, np.int16) * 4 * 0.2                    # the board mixes the FM chip in at a fifth
+    vol = 64
+    for f, evs in load(fn.name)[0].items():
+        for e in evs:
+            if e[0] != 1: continue
+            _, _, _, ad, pitch, v, _, ty, _, _ = e
+            y = decode(pcm, ad, ty & 12, raw_len(pcm, ad, ty & 12)) * 256
+            y = resample(y, pitch / 65536 * 48000, 62500) * 10 ** (-36 * v / 64 / 20) / 4 * 0.7
+            o = int(f / FPS * 62500); y = y[:len(x) - o]; x[o:o + len(y)] += y; vol = min(vol, v)
+    x = x[int(skip * 62500):int((skip + sec) * 62500)]
+    on = np.nonzero(np.abs(x) > np.abs(x).max() * 0.03)[0]
+    return x[on[0]:], vol
 
 
 def load(name):
@@ -271,7 +302,9 @@ def convert_song(args):
 def main():
     rom = XMenROM(); pcm = rom.pcm
     record(rom)
-    with ProcessPoolExecutor(7) as ex: songs = list(ex.map(convert_song, SONGS))
+    with ProcessPoolExecutor(7) as ex:
+        songs = list(ex.map(convert_song, SONGS))
+        effects = list(ex.map(record_effect, [(pcm, e) for e in EFFECTS]))
 
     # ---- which samples are drums (always the same pitch), which are instruments
     use = defaultdict(list)
@@ -289,13 +322,29 @@ def main():
         return bank.add(b) + (len(x),)
 
     # effects first: they keep their numbers. Pressed together a little: more body in few bits
-    for _, name, addr, sty, rate, sec in ARCADE_SAMPLES:
-        ty = 8 if sty & 8 else 0
-        x = np.concatenate([decode(pcm, a, ty, min(int(sec * rate), raw_len(pcm, a, ty))) for a in (addr if isinstance(addr, tuple) else (addr,))])
-        x = fade(resample(x, rate, RATE), 200)
+    halves = []
+    for (name, code, *_), (w, vol) in zip(EFFECTS, effects):
+        full, low = resample(w, 62500, RATE, 140), resample(w, 62500, RATE / 2, 280)
+        above = upper(full)
+        half = bool(above < 0.07)               # nothing much up there: half the rate is enough
+        x = fade(low if half else full, 200 if len(full) > 3000 else 100)
+        x = np.tanh(x / np.abs(x).max() * 2.0) / np.tanh(2.0) * lin(max(0, vol - 8) if vol < 64 else 0)
+        p, o, n = store(np.round(x * PEAK_SFX))
+        halves += [name] * half
+        table.append((p, o, (n * (2 if half else 1) + 15) // 16, 0, 0 if half else 1))
+    for name, addr, rate, sec in VOICES:
+        x = np.concatenate([decode(pcm, a, 8, min(int(sec * rate), raw_len(pcm, a, 8))) for a in (addr if isinstance(addr, tuple) else (addr,))])
+        half = name == "VOX_LAUGH"              # the words need their s and t
+        halves += [name] * half
+        x = fade(resample(x, rate, RATE / 2, 48) if half else resample(x, rate, RATE), 200)
         x = np.tanh(x / np.abs(x).max() * 2.2) / np.tanh(2.2)
         p, o, n = store(np.round(x * PEAK_SFX))
-        table.append((p, o, (n + 15) // 16, 0, 1))
+        table.append((p, o, (n * (2 if half else 1) + 15) // 16, 0, 0 if half else 1))
+    names = [e[0] for e in EFFECTS] + [v[0] for v in VOICES]
+    print("Effects at half the rate:", ", ".join(halves))
+    # which swing and which blow belongs to each hero's moves
+    m68 = rom.rom68k
+    moves = {k: [[names.index(EVENT_SFX[m68[at + h * 16 + mv]]) for mv in HERO_MOVES] for h in range(6)] for k, at in (("swing", 0x275E8), ("hit", 0x2C7E2))}
     n_sfx = len(table)
 
     drums = {k for k, v in use.items() if len({n["pitch"] for n in v}) <= 2}
@@ -319,6 +368,7 @@ def main():
         amp = (PEAK_DRUM if dr else PEAK_TONE) * min(1, (peak[k] / top[dr]) ** 0.6)
         rates = sorted(x["src"] for x in v)
         r0 = max(rates[len(rates) // 2], rates[-1] / 2.9)
+        if not dr and upper(resample(wave[k], r0, RATE)) < 0.004: r0 *= 2       # a deep instrument: half the rate is enough
         for pitch in (sorted({x["pitch"] for x in v}) if dr else [None]):
             x = resample(wave[k], pitch / 65536 * 48000 if dr else r0, RATE)[:32000]
             x = fade(x, 160)
@@ -397,7 +447,7 @@ def main():
     pairs = Counter(t[0][1] for *_, trig in plan for t in trig.values() if 0 in t)
     for name, start, end, frames, trig in plan:
         for t in trig.values():
-            if 0 in t and len(t[0][1]) > 1 and pairs[t[0][1]] < 14:
+            if 0 in t and len(t[0][1]) > 1 and pairs[t[0][1]] < 17:
                 t[0] = drum, (max(t[0][1], key=lambda k: peak[k[:2]]),); dropped[True] += 1
         for s in range(3):                      # until when does each one sound?
             fs = [f for f in sorted(trig) if s in trig[f]]
@@ -433,13 +483,13 @@ def main():
     data = bank.data()
     size = Counter()
     for k, v in stored.items(): size["beside" if k[-1] == 1 else "drums" if isinstance(k[0], tuple) else "instruments"] += v[2] / 1024
-    print("  KB:", {k: round(v) for k, v in size.items()}, f"in {len(stored)} pieces, effects {sum(t[2] for t in table[:n_sfx]) // 64} KB")
+    print("  KB:", {k: round(v) for k, v in size.items()}, f"in {len(stored)} pieces, effects {sum(t[2] / (1 if t[4] else 2) for t in table[:n_sfx]) // 64:.0f} KB")
     (BUILD / "pcm_bank.bin").write_bytes(data)
     (BUILD / "bgm_bank.bin").write_bytes(blob)
     (BUILD / "z80_pcm.bin").write_bytes(z80driver.build())
     # 8 bytes: page, 0, pointer (low byte first, as the Z80 wants it), blocks (the same), step fraction, step
     (BUILD / "snd_table.bin").write_bytes(b"".join(struct.pack("<BBHHBB", p, 0, 0x8000 | o, n, fr, st) for p, o, n, fr, st in table))
-    (BUILD / "audio_meta.json").write_text(json.dumps(dict(sfx=[dict(name=ARCADE_SAMPLES[i][1], blocks=table[i][2]) for i in range(n_sfx)], bgm=meta,
+    (BUILD / "audio_meta.json").write_text(json.dumps(dict(sfx=[dict(name=names[i], blocks=table[i][2]) for i in range(n_sfx)], moves=moves, bgm=meta,
                                                            codes=[list(k) for k in codes], silent=silent), indent=1))
     print(f"Samples {len(data) // 1024} KB, songs {len(blob) // 1024} KB, {len(table)} notes; left out: "
           f"{dropped[True]} of {total[True]} drum hits, {dropped[False]} of {total[False]} instrument notes")

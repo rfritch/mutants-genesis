@@ -4,19 +4,33 @@
 
 #include <stdint.h>
 
-/* Sound Effect IDs (100% real Konami K054539 arcade samples!) */
+/* Sound effects, the arcade's own */
 enum {
-    SFX_PUNCH = 0,
-    SFX_HEAVY_HIT,
+    /* in the order of EFFECTS and VOICES in tools/convert_audio.py */
+    SFX_HIT,                        /* blows that land */
+    SFX_HIT_B,
+    SFX_HIT_C,
+    SFX_HIT_D,
     SFX_SWING,
+    SFX_SWING_WIDE,
+    SFX_FALL,                       /* a body meets the floor */
     SFX_EXPLODE,
-    SFX_MUTANT_PWR,
-    SFX_LASER,
-    SFX_HURT,
-    SFX_PICKUP,
+    SFX_POWER = SFX_EXPLODE + 1,    /* mutant powers, in the order of HERO_* */
+    SFX_LASER = SFX_POWER + 6,      /* shots */
+    SFX_HOVER,
+    SFX_FIRE,
+    SFX_ROCK,
+    SFX_BOLT,
+    SFX_ORB,                        /* things picked up */
+    SFX_HEAL,
     SFX_SELECT,
-    SFX_JUMP,
-    SFX_BOSS_ROAR,
+    SFX_HURT_M,                     /* men and women */
+    SFX_HURT_F,
+    SFX_DIE_M,
+    SFX_DIE_F,
+    SFX_SHOUT_M,
+    SFX_SHOUT_F,
+    SFX_BOSS_HURT,
     SFX_VOX_WELCOME,
     SFX_VOX_LAUGH,
     SFX_VOX_XMEN,

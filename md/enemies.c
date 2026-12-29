@@ -132,7 +132,8 @@ static void shoot(Enemy *e, const EnemyDef *d) {
         spawn_fx(FXK_SHOT, d->shot, 2, x, e->y - 8, d->muzzle, v, -1, d->dmg2, 40, e->facing_left);
         spawn_fx(FXK_SHOT, d->shot, 2, x, e->y + 8, d->muzzle, v, 1, d->dmg2, 40, e->facing_left);
     }
-    sfx_play(SFX_LASER, 4);
+    sfx_play(e->type == EN_HOVER_SENT ? SFX_HOVER : e->type == EN_PYRO ? SFX_FIRE : e->type == EN_JUGGERNAUT ? SFX_ROCK :
+             d->shot == FX_BOLT ? SFX_BOLT : SFX_LASER, 4);
 }
 
 static int fighters(void) {     /* how many are striking right now */
@@ -156,7 +157,7 @@ static void enemy_update(int i) {
     if (e->z > 0 || e->vz) {
         e->z += e->vz >> 2;
         e->vz -= 2;
-        if (e->z <= 0) { e->z = 0; e->vz = 0; }
+        if (e->z <= 0) { e->z = 0; e->vz = 0; if (e->state == EANIM_DOWN) sfx_play(SFX_FALL, 3); }
     }
     int ended = anim_step(ad, &e->anim_idx, &e->anim_timer, e->state == EANIM_IDLE || e->state == EANIM_WALK);
 

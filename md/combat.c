@@ -90,7 +90,7 @@ static void add_score(int p, uint32_t pts) {
     Player *pl = &g_players[p];
     uint32_t before = pl->score / 30000;
     pl->score += pts;
-    if (pl->score / 30000 != before && pl->lives < 9) { pl->lives++; sfx_play(SFX_PICKUP, 8); }
+    if (pl->score / 30000 != before && pl->lives < 9) { pl->lives++; sfx_play(SFX_ORB, 8); }
     if (pl->score > g_game.hi_score) g_game.hi_score = pl->score;
 }
 
@@ -122,6 +122,15 @@ static void enemy_state(Enemy *e, uint8_t st) {
     e->ai_timer = 0;
 }
 
+/* the sound of a blow that lands depends on the hero and the move, as in the arcade */
+static uint8_t blow_sfx(int p_idx) {
+    const Player *p = &g_players[p_idx & 1];
+    uint8_t m = (p->state == HANIM_ATK2) ? 1 : (p->state == HANIM_ATK3) ? 2 : (p->state == HANIM_JUMPKICK) ? 3 : 0;
+    return HERO_HIT_SFX[p->hero_id][m];
+}
+
+static int is_woman(const Player *p) { return p->hero_id == HERO_STORM || p->hero_id == HERO_DAZZLER; }
+
 void combat_damage_enemy(int e_idx, int p_idx, int dmg, int knock_dir, int launch) {
     Enemy *e = &g_enemies[e_idx];
     if (!e->active || e->state == EANIM_DOWN || e->state == EANIM_GETUP) return;
@@ -138,7 +147,7 @@ void combat_damage_enemy(int e_idx, int p_idx, int dmg, int knock_dir, int launc
         e->vz = 16;
         e->vx = (int16_t)(knock_dir * 6);
         g_game.screen_shake = e->is_boss ? 24 : 6;
-        sfx_play(e->is_boss ? SFX_VOX_KO : SFX_EXPLODE, e->is_boss ? 9 : 5);
+        sfx_play(e->is_boss ? SFX_VOX_KO : blow_sfx(p_idx), e->is_boss ? 9 : 4);
         add_score(p_idx, e->is_boss ? 5000 : 500);
         if (!e->is_boss && ((g_game.frame + (uint32_t)e_idx * 7) & 3) == 0) {
             /* hurt players find health more often */
@@ -154,7 +163,7 @@ void combat_damage_enemy(int e_idx, int p_idx, int dmg, int knock_dir, int launc
         if (launch) e->hits++;
         if (e->hits >= 9) { e->hits = 0; launch = 1; }
         else {
-            sfx_play(SFX_PUNCH, 3);
+            sfx_play(blow_sfx(p_idx), 3);
             if (e->state != EANIM_MELEE && e->state != EANIM_RANGED) { enemy_state(e, EANIM_HURT); e->vx = (int16_t)(knock_dir * 2); }
             return;
         }
@@ -164,11 +173,11 @@ void combat_damage_enemy(int e_idx, int p_idx, int dmg, int knock_dir, int launc
         enemy_state(e, EANIM_DOWN);
         e->vz = 16;
         e->vx = (int16_t)(knock_dir * 6);
-        sfx_play(SFX_HEAVY_HIT, 4);
+        sfx_play(e->is_boss ? SFX_BOSS_HURT : blow_sfx(p_idx), e->is_boss ? 5 : 4);
     } else {
         enemy_state(e, EANIM_HURT);
         e->vx = (int16_t)(knock_dir * 2);
-        sfx_play(SFX_PUNCH, 3);
+        sfx_play(blow_sfx(p_idx), 3);
     }
 }
 
@@ -187,12 +196,13 @@ void combat_damage_player(int p_idx, int dmg, int knock_dir, int launch) {
         p->vz = 16;
         p->vx = (int16_t)(knock_dir * 5);
         g_game.screen_shake = 6;
-        sfx_play(p->hp ? SFX_HEAVY_HIT : SFX_VOX_KO, p->hp ? 4 : 7);
+        if (p->hp) sfx_play(is_woman(p) ? SFX_HURT_F : SFX_HURT_M, 5);
+        else       sfx_play(is_woman(p) ? SFX_DIE_F : SFX_DIE_M, 7);
     } else {
         player_set_state(p, HANIM_HURT);
         p->invuln_timer = 24;
         p->vx = (int16_t)(knock_dir * 2);
-        sfx_play(SFX_HURT, 4);
+        sfx_play(SFX_HIT, 4);
     }
 }
 
@@ -221,7 +231,6 @@ static int power_start(int i) {
     player_set_state(p, HANIM_POWER);
     p->vz = 0; p->vx = 0;
     p->invuln_timer = 70;
-    sfx_play(SFX_MUTANT_PWR, 8);
     return 1;
 }
 
@@ -231,14 +240,13 @@ static void power_release(int i) {
     uint8_t dmg = HERO_STATS[p->hero_id].pwr_dmg, o = (uint8_t)i, l = p->facing_left;
     g_game.screen_shake = 16;
     g_game.flash_frames = 7;
+    sfx_play((uint8_t)(SFX_POWER + p->hero_id), 9);
     switch (p->hero_id) {
         case HERO_CYCLOPS:
             spawn_fx(FXK_POWER, FX_OPTIC, o, p->x + dir * 14, p->y, 69, 0, 0, dmg, 36, l);
-            sfx_play(SFX_LASER, 9);
             break;
         case HERO_COLOSSUS:
             spawn_fx(FXK_POWER, FX_COLOSSUS, o, p->x, p->y, 0, 0, 0, dmg, 36, l);
-            sfx_play(SFX_BOSS_ROAR, 9);
             break;
         case HERO_WOLVERINE:
             spawn_fx(FXK_POWER, FX_WOLV, o, p->x + dir * 40, p->y, 44, (int16_t)(dir * 6), 0, dmg, 34, l);
@@ -299,7 +307,7 @@ static void player_update(int i) {
     if (p->state != HANIM_POWER && (p->z > 0 || p->vz)) {
         p->z += p->vz >> 2;
         p->vz -= 2;
-        if (p->z <= 0) { p->z = 0; p->vz = 0; landed = 1; }
+        if (p->z <= 0) { p->z = 0; p->vz = 0; landed = 1; if (p->state == HANIM_KNOCKDOWN) sfx_play(SFX_FALL, 3); }
     }
     int loop = (p->state == HANIM_IDLE || p->state == HANIM_WALK || (p->state == HANIM_POWER && p->hero_id == HERO_WOLVERINE));
     int ended = anim_step(ad, &p->anim_idx, &p->anim_timer, loop);
@@ -344,7 +352,9 @@ static void player_update(int i) {
                 if (p->atk_buf && step < 2) {
                     player_set_state(p, (uint8_t)(p->state + 1));
                     p->x += p->facing_left ? -3 : 3;
-                    sfx_play(SFX_SWING, 2);
+                    /* the last blow comes with a shout */
+                    if (step == 1) sfx_play(is_woman(p) ? SFX_SHOUT_F : SFX_SHOUT_M, 3);
+                    else sfx_play(HERO_SWING_SFX[p->hero_id][1], 2);
                 } else player_set_state(p, HANIM_IDLE);
                 p->atk_buf = 0;
             }
@@ -356,14 +366,14 @@ static void player_update(int i) {
             if (pad & BTN_UP)    p->y -= 1;
             if (pad & BTN_DOWN)  p->y += 1;
             if ((trig & BTN_A) && power_start(i)) { p->z = 0; break; }
-            if (p->state == HANIM_JUMP && (trig & BTN_B)) { player_set_state(p, HANIM_JUMPKICK); sfx_play(SFX_SWING, 2); }
+            if (p->state == HANIM_JUMP && (trig & BTN_B)) { player_set_state(p, HANIM_JUMPKICK); sfx_play(HERO_SWING_SFX[p->hero_id][3], 2); }
             if (p->state == HANIM_JUMPKICK && !p->hit_done) p->hit_done = (uint8_t)check_melee_hit(i, st->reach, st->dmg + 6, 1);
             if (landed) player_set_state(p, HANIM_IDLE);
             break;
         default: {
             if ((trig & BTN_A) && power_start(i)) break;
-            if (trig & BTN_B) { player_set_state(p, HANIM_ATK1); p->atk_buf = 0; sfx_play(SFX_SWING, 2); break; }
-            if (trig & BTN_C) { p->vz = 27; p->z = 2; player_set_state(p, HANIM_JUMP); sfx_play(SFX_JUMP, 2); break; }
+            if (trig & BTN_B) { player_set_state(p, HANIM_ATK1); p->atk_buf = 0; sfx_play(HERO_SWING_SFX[p->hero_id][0], 2); break; }
+            if (trig & BTN_C) { p->vz = 27; p->z = 2; player_set_state(p, HANIM_JUMP); break; }
             int moved = 0;
             if (pad & BTN_LEFT)  { p->x -= st->speed_x; p->facing_left = 1; moved = 1; }
             if (pad & BTN_RIGHT) { p->x += st->speed_x; p->facing_left = 0; moved = 1; }
@@ -438,7 +448,7 @@ void combat_update_fx(void) {
                     if (f->kind == FXK_ORB) { if (pl->powers < 5) pl->powers++; }
                     else { pl->hp += 45; if (pl->hp > pl->max_hp) pl->hp = pl->max_hp; }
                     add_score(p, 300);
-                    sfx_play(SFX_PICKUP, 5);
+                    sfx_play(f->kind == FXK_ORB ? SFX_ORB : SFX_HEAL, 6);
                     f->active = 0;
                     break;
                 }

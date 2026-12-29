@@ -116,6 +116,8 @@ def main():
 
     # Effects, and what the numbers in the songs stand for
     sfx = [str(s["blocks"]) for s in audio_meta["sfx"]]
+    for k, v in audio_meta["moves"].items():     # which sound each hero's blows and jump kick make: the swing, and when it lands
+        lines.append(f"static const uint8_t HERO_{k.upper()}_SFX[6][4] = {{ " + ", ".join("{ " + ", ".join(map(str, r)) + " }" for r in v) + " };")
     lines.append(f"static const uint16_t SFX_BLOCKS[{len(sfx)}] = {{ " + ", ".join(sfx) + " };")
     lines.append(f"#define SND_SILENT {audio_meta['silent']}")
     lines.append(f"static const uint8_t YM_CODES[{len(audio_meta['codes'])}][2] = {{ "
