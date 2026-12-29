@@ -24,19 +24,17 @@ their combos with the reach and timing of each, what every blow takes and when s
 picked up. With one player nothing can: the arcade only sends the few soldiers
 who carry health or a power when two or more play.
 
-What the arcade has and this doesn't:
+## What still differs from the arcade
 
-- Two players instead of up to six, at most five enemies at a time, four kinds of soldier.
-- No demonstration play and no table of scores while nobody plays: the story starts again instead. Songs stop at once where the arcade fades them out.
-- About 60 colours at once, in the story scenes too. A boss has 13 to himself, the two kinds of soldier in a stage share 13, and so does player 2 with them.
-- Gun turrets, wasps, plants, slime, bats, fish and the two bosses halfway through stages 3 and 4. Where the arcade sends a third kind of
-  soldier, one of the stage's two takes his place.
-- Enemies follow the arcade's rules, not its every step. In a one-minute duel (`tools/arcade.py`) most kinds knock a hero down about as
-  often as in the arcade. Nimrod strikes more often here, and Magneto stays closer.
-- Some attacks are simplified: flames, Monolith's magic and what the big Sentinel leaves behind are drawn with the common explosion.
-- Wendigo and Monolith leap in from the edge of the screen; how the arcade ends their entrances was never seen, so that part is a guess.
-- The reach of one or two of Cyclops's blows is estimated, and Dazzler cannot throw anybody. The score was written for this version.
-- About a fifth of the drum hits and a quarter of the sampled instrument notes are left out; samples play at 11 kHz.
+[DIFFERENCES.md](DIFFERENCES.md) lists everything known, with measurements, and says whether the console is the reason or the work is still to be done.
+The ones you notice first:
+
+- Two players instead of up to six, and at most five enemies at a time.
+- About 60 colours at once.
+- Two mid-stage bosses, gun turrets and all the small creatures are missing.
+- Nimrod and Pyro strike more often than in the arcade, and Nimrod and Magneto stay closer.
+- No demonstration play and no table of scores while nobody plays; songs stop instead of fading out.
+- About a fifth of the drum hits and a quarter of the sampled instrument notes are left out.
 
 ## Build
 
