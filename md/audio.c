@@ -27,6 +27,7 @@ static const uint16_t *bgm_seq;
 static const uint8_t  *bgm_body;
 static uint16_t bgm_len, bgm_loop, bgm_pos, bgm_wait;
 static uint8_t  bgm_id = BGM_NONE, sfx_prio, sfx_timer;
+static uint16_t taken;                  /* stream 2 belongs to a sound of a scene so long */
 static uint32_t last_frame;
 
 static inline void ym_put(uint8_t port, uint8_t reg, uint8_t val) {
@@ -79,6 +80,11 @@ void sfx_play(uint8_t id, uint8_t prio) {
     sfx_timer = (uint8_t)(f > 150 ? 150 : f + 1);     /* spoken lines are not cut off by blows */
 }
 
+void audio_note(uint8_t stream, uint16_t id) {
+    note[stream] = id + 1;
+    if (stream == 2) taken = SFX_BLOCKS[id] / 12 + 1;
+}
+
 void bgm_stop(void) {
     bgm_id = BGM_NONE;
     fifo_out = fifo_in;
@@ -120,7 +126,8 @@ static void bgm_step(void) {
     for (; n; n--, b += 2) ym_put(YM_CODES[b[0]][0], YM_CODES[b[0]][1], b[1]);
     for (; t; t--, b += 2) {
         uint16_t w = *(const uint16_t *)b;
-        note[w >> 14] = (w & 0x3FFF) + 1;
+        uint8_t st = (uint8_t)(w >> 14);
+        if (st != 2 || !taken) note[st] = (w & 0x3FFF) + 1;
     }
 }
 
@@ -130,6 +137,7 @@ void audio_update(void) {
     uint32_t n = now - last_frame;
     last_frame = now;
     if (sfx_timer) sfx_timer--;
+    if (taken) taken--;
     for (n = (n > 3) ? 1 : n; n; n--) bgm_step();
 
     z80_bus_lock();
@@ -144,7 +152,7 @@ void audio_update(void) {
     for (int s = 0; s < 4; s++) if (note[s]) {
         const uint8_t *e = (const uint8_t *)(SND_TABLE_ADDR + (uint32_t)(note[s] - 1) * 8);
         volatile uint8_t *d = ZNEW + s * 8;
-        d[0] = (uint8_t)(e[0] + (PCM_BANK_ADDR >> 15));
+        d[0] = (uint8_t)((e[0] & 0x80) ? (e[0] & 0x7F) + (0x300000UL >> 15) : e[0] + (PCM_BANK_ADDR >> 15));     /* 0x80: see BANK_300000 */
         d[1] = e[2]; d[2] = e[3]; d[3] = e[4]; d[4] = e[5]; d[5] = e[6]; d[6] = e[7];
         ZFLAG[s] = 1;
         note[s] = 0;

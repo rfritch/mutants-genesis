@@ -10,7 +10,7 @@
 /* ------------------------------------------------------------------ DMA list */
 typedef struct { uint16_t inc, len_l, len_h, src_l, src_m, src_h, cmd1, cmd2; } DmaCmd;
 
-#define DMA_MAX 72
+#define DMA_MAX 96
 static DmaCmd  dmaq[DMA_MAX];
 static uint8_t dma_n;
 static int16_t budget;      /* bytes that still fit in the coming blank */
@@ -39,7 +39,6 @@ static void dma_put(uint32_t src, uint16_t dst, uint16_t words, uint8_t inc, uin
 }
 
 /* ------------------------------------------------------------------ colours and fades */
-uint16_t sel_top_cram[48], sel_bot_cram[48];    /* select screen: lines 1-3 above and below the middle */
 static uint16_t pal_want[64], pal_out[64], hud_want[16];
 static uint8_t  fade_level = 8, fade_wait, pal_dirty, flash;
 static int8_t   fade_dir;
@@ -84,12 +83,6 @@ static void colours_update(void) {
     if (hud_split_enabled == 1) {
         for (int i = 0; i < 16; i++) { pal0_bg_cram[i] = pal_out[i]; pal0_hud_cram[i] = dim(hud_want[i]); }
         dma_put((uint32_t)(pal_out + 16), 32, 48, 2, 1);
-    } else if (hud_split_enabled == 2) {
-        for (int i = 0; i < 48; i++) {
-            sel_top_cram[i] = dim(HERO_PALS_MD[i >> 4][i & 15]);
-            sel_bot_cram[i] = dim(HERO_PALS_MD[3 + (i >> 4)][i & 15]);
-        }
-        dma_put((uint32_t)pal_out, 0, 16, 2, 1);
     } else {
         dma_put((uint32_t)pal_out, 0, 64, 2, 1);
     }
@@ -164,7 +157,9 @@ typedef struct {
 } Slot;
 static Slot slots[NUM_VRAM_SLOTS];
 static uint8_t slot_buf[(78 + 78 + 154 + 112) * 32] __attribute__((aligned(4)));    /* pictures being unpacked: players, boss, power */
-static uint8_t common_fx[COMMON_FX_LEN] __attribute__((aligned(4)));                /* shots and explosions in the colours of now */
+static uint8_t common_fx[16384] __attribute__((aligned(4)));                /* shots and explosions in the colours of now; scenes are unpacked here */
+static uint8_t scene_on;                /* a scene has the screen, or its last picture */
+static void scene_pens(const uint16_t *want, uint8_t *pen);
 static uint16_t common_done;
 
 static uint8_t *slot_room(int s) { return slot_buf + (uint16_t)(s == SLOT_P1 ? 0 : s == SLOT_P2 ? 78 : s == SLOT_FX0 ? 310 : 156) * 32; }
@@ -173,10 +168,11 @@ static uint8_t *slot_room(int s) { return slot_buf + (uint16_t)(s == SLOT_P1 ? 0
 typedef struct { uint8_t which, lut[256]; } Lut;
 static Lut lut_p2, lut_fx, lut_fire;
 static const uint8_t *lut_get(Lut *l, uint8_t n) {      /* n: 0 effects, 1 fire, 2.. heroes */
-    uint8_t which = (uint8_t)(g_game.cast * 8 + n + 1);
+    uint8_t which = (uint8_t)(scene_on ? 200 + n : g_game.cast * 8 + n + 1), own[16];
     if (l->which != which) {
         const uint8_t *pen = (const uint8_t *)CAST_PENS_ADDR + ((uint16_t)(g_game.cast * 8 + n) << 4);
         uint8_t *o = l->lut;
+        if (scene_on) { scene_pens(HERO_PALS_MD[n - 2], own); pen = own; }
         for (int i = 0; i < 16; i++) {
             uint8_t hi = (uint8_t)(pen[i] << 4);
             for (int j = 0; j < 16; j++) *o++ = hi | pen[j];
@@ -369,12 +365,21 @@ static void vdp_clear_plane(uint16_t plane, uint16_t w) {
 
 static int16_t scroll_ax, scroll_bx, scroll_y;
 
-static void screen_begin(void) {
-    vdp_set_hud_mode(0);
+/* the display goes off, black */
+static void dark(void) {
     vdp_wait_vblank();
-    z80_dma_flag(0);
-    __asm__ volatile("move #0x2700, %sr");
     vdp_reg(1, 0x34);
+    vdp_set_hud_mode(0);
+    vdp_set_cram_write(0);
+    VDP_DATA = 0;
+    z80_dma_flag(0);
+}
+
+static void screen_begin(void) {
+    dark();
+    __asm__ volatile("move #0x2700, %sr");
+    vdp_reg(11, 0);
+    scene_on = 0;
     dma_n = 0;
     sat_count = 0;
     fade_level = 0; fade_dir = 0; flash = 0;
@@ -411,16 +416,8 @@ static void screen_end(uint8_t split) {
 /* ------------------------------------------------------------------ status bar */
 static const char * const HERO_SHORT[6] = { "CYCLOPS  ", "COLOSSUS ", "WOLVERINE", "STORM    ", "N.CRAWLER", "DAZZLER  " };
 static const char * const HERO_FULL[6] = { "CYCLOPS", "COLOSSUS", "WOLVERINE", "STORM", "NIGHTCRAWLER", "DAZZLER" };
-static const char * const HERO_POWER[6] = { "OPTIC BLAST", "SUN BURST", "BERSERKER CLAWS", "TORNADO", "TELEPORT STRIKE", "LIGHT DOME" };
-static const char * const STAGE_NAMES[8] = {
-    "CITY UNDER ATTACK", "SENTINEL FACTORY", "ISLAND M", "THE CAVERN", "THE SAVAGE COAST", "THE TEMPLE",
-    "ASTEROID M", "MAGNETO'S LAIR"
-};
 static const char * const BOSS_NAMES[8] = {      /* EN_PYRO and up */
     "PYRO", "THE BLOB", "WENDIGO", "NIMROD", "WHITE QUEEN", "JUGGERNAUT", "MONOLITH", "MAGNETO"
-};
-static const uint8_t STAGE_BOSS[8] = {
-    EN_PYRO, EN_BLOB, EN_WENDIGO, EN_NIMROD, EN_JUGGERNAUT, EN_MONOLITH, EN_MAGNETO, EN_MAGNETO
 };
 static uint8_t hud_hero[2];
 static uint8_t portrait_buf[512] __attribute__((aligned(4)));
@@ -466,7 +463,7 @@ static void render_hud(void) {
     Enemy *boss = 0;
     for (int i = 0; i < MAX_ENEMIES; i++) if (g_enemies[i].active && g_enemies[i].is_boss) boss = &g_enemies[i];
     /* the middle: columns 13-26 */
-    char line[15] = "              ";
+    char line[16] = "              ";
     render_text(13, 0, line);
     if (g_game.mode == MODE_GAME_OVER) {
         render_text(13, 1, "  CONTINUE?   ");
@@ -477,7 +474,6 @@ static void render_hud(void) {
     }
     render_text(13, 3, line);
     if (g_game.pause)                        render_text(13, 1, "    PAUSE     ");
-    else if (g_game.mode == MODE_STAGE_CLEAR) render_text(13, 1, " STAGE CLEAR! ");
     else if (boss) {
         const char *n = BOSS_NAMES[boss->type - EN_PYRO];
         int len = 0; while (n[len]) len++;
@@ -557,6 +553,7 @@ void render_load_stage(uint8_t s) {
     hud_hero[0] = hud_hero[1] = 255;
     scroll_ax = g_game.cam_x; scroll_bx = g_game.cam_x >> 1;
     screen_end(1);
+    fade_level = 8; fade_dir = 0; pal_dirty = 1;        /* at once, as in the arcade */
 }
 
 typedef struct { int16_t y; uint8_t kind, idx; } DrawItem;
@@ -683,6 +680,8 @@ void render_prepare(void) {
 }
 
 uint16_t commit_late;
+static uint16_t sc_ya, sc_yb;       /* a scene's own scrolling; dark = the display is off */
+static uint8_t  scene_dark;
 
 void render_commit(void) {
     __asm__ volatile("move #0x2700, %sr");
@@ -696,10 +695,11 @@ void render_commit(void) {
         dma_n = 0;
         vdp_reg(15, 2);
     }
-    vdp_set_scroll(scroll_ax, scroll_bx, scroll_y, scroll_y);
+    if (scene_on) { vdp_set_vsram_write(0); VDP_DATA = sc_ya; VDP_DATA = sc_yb; }
+    else vdp_set_scroll(scroll_ax, scroll_bx, scroll_y, scroll_y);
     __asm__ volatile("move #0x2000, %sr");
     z80_dma_flag(0);
-    if (*(volatile uint8_t *)0xC00008 < 224) commit_late++;     /* for tools/check.py: should never happen */
+    if (*(volatile uint8_t *)0xC00008 < 224 && !scene_dark) commit_late++;     /* for tools/check.py: should never happen */
 }
 
 /* Menus: text and colours only; the sprites stay as they are */
@@ -721,154 +721,376 @@ void render_fade_wait(void) {
 }
 
 /* ------------------------------------------------------------------ title */
-static void load_portraits(void) { vdp_dma_vram(PORTRAITS64_ADDR, 32, 6 * 64 * 16); }
 
-#define TITLE_TILE 400
-static uint8_t title_set;
+/* ------------------------------------------------------------------ character select: laid out as in the arcade */
+static uint8_t sel_drawn[6];
+static const uint8_t SEL_X[6] = { 4, 14, 24, 7, 18, 29 }, SEL_Y[6] = { 5, 5, 5, 18, 18, 18 };
+static const uint16_t SEL_PEN15[6] = { 0x0608, 0x0000, 0x0A60, 0x080C, 0x0000, 0x0EEE };     /* colour 15, only seen in the portraits */
+#define SEL_GREY  1U            /* six portraits in grey, then in colour, then plain tiles: background, the players' frames */
+#define SEL_COL   385U
+#define SEL_PLAIN 769U
 
-static void title_heroes(uint8_t set) {
-    for (int i = 0; i < 3; i++) {
-        int h = set * 3 + i;
-        scr_block(4 + i * 12, 13, 8, 8, TILE_ATTR(1 + i, 1, 0, 0, 1 + h * 64));
-        set_line(1 + i, HERO_PALS_MD[h]);
-    }
-}
+static int text_len(const char *s) { int n = 0; while (s[n]) n++; return n; }
 
-void render_title_screen(void) {
+void render_select_screen(void) {
+    static const uint8_t GREY[8] = { 1, 4, 5, 6, 7, 8, 9, 3 }, PLAIN[3] = { 15, 11, 8 };
     screen_begin();
-    load_portraits();
-    /* logo: width, height, tiles, palette, map, tiles */
-    const uint16_t *t = (const uint16_t *)TITLE_ADDR;
-    uint16_t w = t[0], h = t[1], n = t[2];
-    set_line(0, t + 4);
-    const uint16_t *m = t + 20;
-    for (int y = 0; y < (int)h; y++) for (int x = 0; x < (int)w; x++, m++)
-        if (*m) scr[1 + y][(40 - w) / 2 + x] = (uint16_t)(0x8000 | ((*m & 0x1800) | ((*m & 0x7FF) - 1 + TITLE_TILE)));
-    vdp_dma_vram(TITLE_ADDR + t[3], TITLE_TILE * 32, n * 16);
-    title_set = 0;
-    title_heroes(0);
-    render_text(2, 24, "A:MUTANT POWER   B:ATTACK   C:JUMP");
-    render_text(6, 26, "FAN PROJECT   HI SCORE");
-    render_num(29, 26, g_game.hi_score, 6);
+    set_line(0, HUD_PAL0);
+    pal_want[0] = pal_want[15] = 0x0A88;
+    for (int i = 0; i < 8; i++) pal_want[16 + GREY[i]] = (uint16_t)(i << 1 | i << 5 | i << 9);
+    pal_want[16 + 2] = 0x0400;
+    pal_want[16 + 11] = pal_want[11]; pal_want[16 + 8 + 4] = pal_want[8];
+    vdp_dma_vram(PORTRAITS64_ADDR, SEL_COL * 32, 6 * 64 * 16);
+    for (int h = 0; h < 6; h++) {
+        uint8_t pen[16];
+        pen[0] = 0;
+        for (int i = 1; i < 16; i++) {
+            uint16_t c = i == 15 ? SEL_PEN15[h] : HERO_PALS_MD[h][i];
+            pen[i] = GREY[(3 * (c >> 1 & 7) + 4 * (c >> 5 & 7) + (c >> 9 & 7)) >> 3];
+        }
+        for (int i = 0; i < 256; i++) lut_p2.lut[i] = (uint8_t)(pen[i >> 4] << 4 | pen[i & 15]);
+        remap_bytes((const uint8_t *)PORTRAITS64_ADDR + h * 2048, slot_buf, lut_p2.lut, 2048);
+        vdp_dma_vram((uint32_t)slot_buf, (uint16_t)((SEL_GREY + h * 64) * 32), 1024);
+        sel_drawn[h] = 255;
+    }
+    lut_p2.which = 0;
+    for (int i = 0; i < 3; i++) for (int k = 0; k < 32; k++) slot_buf[i * 32 + k] = (uint8_t)(PLAIN[i] * 17);
+    vdp_dma_vram((uint32_t)slot_buf, (uint16_t)(SEL_PLAIN * 32U), 3 * 16);
+    /* "1P" and "2P" on the frames' colours */
+    for (int i = 0; i < 4; i++) {
+        const uint8_t *from = (const uint8_t *)HUD_TILES_ADDR + (i & 1 ? 'P' - 32 : 17 + (i >> 1)) * 32;
+        uint8_t back = i < 2 ? 11 : 12;
+        for (int k = 0; k < 32; k++) {
+            uint8_t b = from[k];
+            slot_buf[i * 32 + k] = (uint8_t)((b >> 4 ? b & 0xF0 : back << 4) | (b & 15 ? b & 15 : back));
+        }
+    }
+    vdp_dma_vram((uint32_t)slot_buf, (uint16_t)((SEL_PLAIN + 3) * 32U), 4 * 16);
+    /* the blue boxes behind the text */
+    vdp_reg(15, 2);
+    vdp_set_vram_write(VRAM_PLANE_B + 15 * 128 + 6 * 2);
+    for (int i = 0; i < 30; i++) VDP_DATA = (i == 20) ? 0x8000 : (uint16_t)(0x8000 | (SEL_PLAIN + 1));
+    render_text(7, 15, "SELECT YOUR PLAYER   TIME:");
+    for (int x = 7; x < 33; x++) scr[15][x] |= 0x2000;     /* white on blue */
     screen_end(0);
 }
 
-void render_title_update(void) {
-    uint16_t t = (uint16_t)(g_game.frame & 511);
-    if (t == 240 || t == 496) render_fade(-1);
-    if (t == 0 || t == 256) { title_heroes(title_set ^= 1); render_fade(1); }
-    render_text(10, 22, !(g_game.frame & 32) ? "                   " : g_game.stage ? "START FROM STAGE   " : "PRESS START BUTTON ");
-    if (g_game.stage && (g_game.frame & 32)) render_num(27, 22, g_game.stage + 1, 1);
-    menu_update();
-}
-
-/* ------------------------------------------------------------------ character select */
-static uint8_t sel_drawn1, sel_drawn2;
-
-void render_select_screen(void) {
-    screen_begin();
-    load_portraits();
-    set_line(0, HUD_PAL0);
-    pal_want[0] = 0;
-    render_text(11, 1, "SELECT YOUR X-MAN");
-    for (int h = 0; h < 6; h++) {
-        int x = 4 + (h % 3) * 12, y = (h < 3) ? 4 : 15;
-        scr_block(x, y, 8, 8, TILE_ATTR(1 + h % 3, 1, 0, 0, 1 + h * 64));
+static void sel_draw(int h, uint8_t who) {      /* 0 = nobody, 1, 2 = that player */
+    int x = SEL_X[h], y = SEL_Y[h];
+    uint16_t w = (uint16_t)(0x8000 | (SEL_PLAIN + who));
+    scr_block(x, y, 8, 8, who ? TILE_ATTR(1 + who, 1, 0, 0, SEL_COL + h * 64) : TILE_ATTR(1, 1, 0, 0, SEL_GREY + h * 64));
+    for (int i = -1; i < 9; i++) { scr_put(x + i, y - 1, w); scr_put(x + i, y + 9, w); scr_put(x + i, y + 8, 0x8000); }
+    for (int i = 0; i < 9; i++) { scr_put(x - 1, y + i, w); scr_put(x + 8, y + i, w); }
+    for (int i = 2; i < 6; i++) scr_put(x + i, y - 2, w);
+    if (who) {
+        for (int i = 0; i < 2; i++) scr_put(x + 3 + i, y - 1, (uint16_t)(0xA000 | (SEL_PLAIN + 1 + who * 2 + i)));
+        set_line(1 + who, HERO_PALS_MD[h]);
+        pal_want[(1 + who) * 16 + 15] = SEL_PEN15[h];
     }
-    sel_drawn1 = sel_drawn2 = 255;
-    screen_end(2);
-}
-
-static void sel_frame(int h, uint16_t t, const char *tag) {     /* t: tile of the frame, 0 = none */
-    int x = 3 + (h % 3) * 12, y = (h < 3) ? 3 : 14;
-    uint16_t w = t ? hud_tile(t) : 0x8000;
-    for (int i = 0; i < 10; i++) { scr_put(x + i, y, w); scr_put(x + i, y + 9, w); }
-    for (int i = 1; i < 9; i++) { scr_put(x, y + i, w); scr_put(x + 9, y + i, w); }
-    if (tag) render_text(x + 1, y, tag);
+    render_text(x + 4 - (text_len(HERO_FULL[h]) + 1) / 2, y + 8, HERO_FULL[h]);
 }
 
 void render_select_refresh(void) {
     uint8_t p2 = g_game.sel_p2_joined ? g_game.sel_p2 : 255;
-    uint8_t blink = (g_game.frame & 8) != 0;
     for (int h = 0; h < 6; h++) {
-        uint8_t a = (h == g_game.sel_p1), b = (h == p2);
-        if (a) sel_frame(h, (g_game.sel_p1_locked || blink || b) ? 66 : 65, b ? (blink ? "1P" : "2P") : "1P");
-        else if (b) sel_frame(h, (g_game.sel_p2_locked || blink) ? 68 : 65, "2P");
-        else sel_frame(h, 0, 0);
+        uint8_t who = (h == g_game.sel_p1 && !(h == p2 && (g_game.frame & 16))) ? 1 : h == p2 ? 2 : 0;
+        if (sel_drawn[h] != who) { sel_drawn[h] = who; sel_draw(h, who); }
     }
-    if (sel_drawn1 != g_game.sel_p1) {
-        sel_drawn1 = g_game.sel_p1;
-        render_text(2, 24, "1P                                   ");
-        render_text(5, 24, HERO_FULL[g_game.sel_p1]);
-        render_text(21, 24, HERO_POWER[g_game.sel_p1]);
-    }
-    if (sel_drawn2 != p2) {
-        sel_drawn2 = p2;
-        render_text(2, 26, "2P                                   ");
-        if (p2 == 255) render_text(5, 26, "PRESS START TO JOIN");
-        else { render_text(5, 26, HERO_FULL[p2]); render_text(21, 26, HERO_POWER[p2]); }
-    }
+    uint16_t t = (uint16_t)((g_game.mode_timer + 59) / 60);
+    scr_put(33, 15, (uint16_t)(0x2000 | hud_tile((uint16_t)(16 + t / 10))));
+    scr_put(34, 15, (uint16_t)(0x2000 | hud_tile((uint16_t)(16 + t % 10))));
+    render_text(24, 1, p2 != 255 ? "               " : (g_game.frame & 32) ? "2P PRESS START " : "2P             ");
     menu_update();
 }
 
-/* ------------------------------------------------------------------ stage card and ending: two figures side by side */
-static void figure(int slot, uint16_t fid, int x, int y, uint8_t left, uint8_t pal) {
-    const SprFrame *fr = &((const SprFrame *)SPR_FRAMES_ADDR)[fid];
-    const uint8_t *src = (const uint8_t *)SPR_TILES_ADDR + fr->tile_off;
-    unpack(src, src + ((fr->n_tiles + 1) & ~1), slot_buf, fr->n_tiles);
-    vdp_dma_vram((uint32_t)slot_buf, (uint16_t)(SLOT_TILE[slot] * 32), fr->n_tiles * 16);
-    slots[slot].fid = fid;
-    sat_picture(slot, x, y, left, pal);
-    slots[slot].fid = NO_FID;
+/* ------------------------------------------------------------------ the arcade's story scenes
+ * tools/convert_scenes.py makes one stream of each: every frame says what is sent to video memory, how the lines of the two planes
+ * are scrolled, colours, sprites and sounds. Frames are packed (tools/scenelz.c) and unpacked into a ring in RAM, from where the
+ * DMA takes them. Scenes and their speech lie beyond the first 4 MB; while one plays, two 512 KB pages are switched in. */
+#define SC_NO_SPLIT 14          /* sprites at the edges: the arcade's picture is 288 wide */
+static uint8_t  scene_mode;     /* 0 full screen, 1 in the stage with its status bar, 2 full screen with the players */
+static uint8_t  sc_base, sc_n;              /* where its sprites are in the list */
+static const uint16_t *sc_src;
+static uint16_t sc_hold;
+static uint16_t sc_pose;                    /* what the players do: HANIM_*, 0x100 = to the left, 0x200 = no shadow */
+static int16_t  sc_x, sc_y;
+static struct { int16_t x, y; } sc_off[MAX_PLAYERS];    /* how far ours are from where the arcade's stood */
+static uint8_t  sc_track;
+
+/* One packed frame: place in the ring, then { literals, matching words, the literals, place of the match } ... 0 */
+static const uint16_t *scene_unpack(const uint16_t *src, uint16_t *dst, const uint16_t *ring) {
+    register const uint16_t *s __asm__("a0") = src;
+    register uint16_t *d __asm__("a1") = dst;
+    register const uint16_t *r __asm__("a3") = ring;
+    __asm__ volatile(
+        "1: moveq #0,%%d0\n"
+        "moveq #0,%%d1\n"
+        "move.b (%0)+,%%d0\n"
+        "move.b (%0)+,%%d1\n"
+        "move.w %%d0,%%d2\n"
+        "neg.w %%d0\n"
+        "add.w %%d0,%%d0\n"
+        "lea 2f(%%pc),%%a4\n"
+        "jmp (%%a4,%%d0.w)\n"
+        ".rept 255\n"
+        "move.w (%0)+,(%1)+\n"
+        ".endr\n"
+        "2: add.w %%d1,%%d1\n"
+        "beq.w 4f\n"
+        "move.w (%0)+,%%d2\n"
+        "add.w %%d2,%%d2\n"
+        "lea (%2,%%d2.w),%%a2\n"
+        "neg.w %%d1\n"
+        "lea 3f(%%pc),%%a4\n"
+        "jmp (%%a4,%%d1.w)\n"
+        ".rept 255\n"
+        "move.w (%%a2)+,(%1)+\n"
+        ".endr\n"
+        "3: bra.w 1b\n"
+        "4: tst.w %%d2\n"
+        "bne.w 1b\n"
+        : "+a"(s), "+a"(d) : "a"(r) : "d0", "d1", "d2", "a2", "a4", "cc", "memory");
+    return s;
 }
 
-static void rule(int y, uint16_t t) { for (int x = 0; x < 40; x++) scr_put(x, y, hud_tile(t)); }
-
-static int text_len(const char *s) { int n = 0; while (s[n]) n++; return n; }
-
-static void text_centred(int y, const char *s) { render_text((40 - text_len(s)) / 2, y, s); }
-
-void render_stage_intro_screen(void) {
-    uint8_t s = g_game.stage;
-    screen_begin();
-    set_line(0, HUD_PAL0);
-    pal_want[0] = 0;
-    set_line(2, HERO_PALS_MD[g_players[0].hero_id]);
-    uint8_t boss = STAGE_BOSS[s];
-    set_line(3, CAST_PAL3_MD[3 + boss]);
-    if (s == 7) text_centred(4, "FINAL STAGE");
-    else { render_text(16, 4, "STAGE"); render_num(22, 4, s + 1, 1); }
-    text_centred(6, STAGE_NAMES[s]);
-    rule(8, 68); rule(22, 68);
-    figure(SLOT_P1, HERO_ANIM_TABLE[g_players[0].hero_id][HANIM_IDLE].start_fid, 90, 172, 0, 2);
-    figure(SLOT_EN0 + 4, ENEMY_ANIM_TABLE[3 + boss][0][EANIM_IDLE].start_fid, 230, 172, 1, 3);
-    render_text(19, 15, "VS");
-    render_text(11 - text_len(HERO_FULL[g_players[0].hero_id]) / 2, 24, HERO_FULL[g_players[0].hero_id]);
-    render_text(29 - text_len(BOSS_NAMES[boss - EN_PYRO]) / 2, 24, BOSS_NAMES[boss - EN_PYRO]);
-    screen_end(0);
+static void scene_send(void) {          /* the list so far goes out in the next blank */
+    vdp_wait_vblank();
+    render_commit();
+    audio_update();
+    budget = BLANK_BYTES;
 }
 
-void render_ending_screen(void) {
-    screen_begin();
-    set_line(0, HUD_PAL0);
-    pal_want[0] = 0;
-    int a = g_players[0].active ? 0 : 1;
-    uint8_t h = g_players[a].hero_id, other = (uint8_t)((h + 3) % 6);
-    if (g_players[1].active && a == 0) other = g_players[1].hero_id;
-    set_line(2, HERO_PALS_MD[h]);
-    set_line(1, HERO_PALS_MD[other]);
-    text_centred(1, "MAGNETO IS DEFEATED");
-    text_centred(3, "AND ASTEROID M FALLS FROM THE SKY.");
-    text_centred(5, "THANKS TO THE X-MEN THE WORLD IS SAFE!");
-    rule(7, 66); rule(21, 66);
-    figure(SLOT_P1, HERO_ANIM_TABLE[h][HANIM_VICTORY].start_fid, 130, 164, 0, 2);
-    figure(SLOT_P2, HERO_ANIM_TABLE[other][HANIM_VICTORY].start_fid, 190, 164, 1, 1);
-    render_text(8, 23, "SCORE");
-    render_num(14, 23, g_players[a].score, 6);
-    render_text(22, 23, "HI");
-    render_num(25, 23, g_game.hi_score, 6);
-    text_centred(26, "PRESS START");
-    screen_end(0);
+/* Unpacks the next frame and puts it on the DMA list. 0 = the scene is over, 1 = only tiles for later, 2 = a picture */
+static uint8_t scene_next(void) {
+    if (*sc_src == 0xFFFF) return 0;
+    const uint16_t *ring = (const uint16_t *)common_fx, *w = ring + *sc_src;
+    sc_src = scene_unpack(sc_src + 1, (uint16_t *)w, ring);
+    uint16_t flags = *w++;
+    sc_hold = *w++;
+    if (flags & 1) {
+        for (int i = 0; i < 64; i++) if (!scene_mode || (i >> 4) != 2) pal_want[i] = w[i];
+        w += 64;
+        pal_dirty = 1;
+    }
+    if (flags & 2) {
+        uint32_t *t = (uint32_t *)slot_room(SLOT_FX0);
+        sc_ya = *w++; sc_yb = *w++;
+        for (uint16_t n = *w++; n; n--) {
+            uint16_t lines = *w++;
+            uint32_t v = *(const uint32_t *)w;
+            w += 2;
+            while (lines--) *t++ = v;
+        }
+        dma_put((uint32_t)slot_room(SLOT_FX0), VRAM_HSCROLL, 448, 2, 0);
+    }
+    if (flags & 4) {
+        uint8_t n = (uint8_t)*w++;
+        SatEntry *e = sat_buf + sc_base;
+        if (sc_n) e[sc_n - 1].size_link |= sc_base + sc_n;
+        for (uint8_t i = sc_n; i < n; i++) { e[i].y = 0; e[i].size_link = sc_base + i + 1; e[i].attr = 0; e[i].x = 0; }
+        for (uint8_t f = 0; f < 4; f++) {
+            uint16_t *o = (uint16_t *)e + f;
+            for (uint8_t i = n; i; i--, o += 4) *o += *w++;
+        }
+        sc_n = n;
+        if (n) e[n - 1].size_link &= 0xFF00;
+    }
+    if (flags & 8) for (uint16_t n = *w++; n; n--) {
+        uint8_t id = (uint8_t)*w, what = (uint8_t)(*w++ >> 8);
+        if (what == 1) { if (id == BGM_NONE) bgm_stop(); else bgm_play(id); }
+        else audio_note(what, id);
+    }
+    if (flags & 16) { sc_pose = *w++; sc_x = (int16_t)*w++; sc_y = (int16_t)*w++; }
+    for (uint16_t n = *w++; n; n--) {
+        uint16_t to = w[0], step = w[1], len = w[2];
+        w += 3;
+        if (dma_n > DMA_MAX - 6) scene_send();
+        dma_put((uint32_t)w, to, len, (uint8_t)step, 0);
+        w += len;
+    }
+    return (flags & 0x80) ? 1 : 2;
 }
 
-void render_menu_idle(void) { menu_update(); }
+static void scene_players(void) {
+    uint8_t pose = (uint8_t)sc_pose;
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        Player *p = &g_players[i];
+        if (!p->active) continue;
+        const AnimDef *ad = &HERO_ANIM_TABLE[p->hero_id][pose];
+        if (p->state != pose || !sc_track) {
+            p->state = pose;
+            p->anim_idx = 0;
+            p->anim_timer = ((const SprFrame *)SPR_FRAMES_ADDR)[ad->start_fid].dur;
+        } else anim_step(ad, &p->anim_idx, &p->anim_timer, pose != HANIM_BACKDOWN);
+        p->cur_fid = ad->start_fid + p->anim_idx;
+        if (!sc_track) {
+            sc_off[i].x = (int16_t)(scene_mode == 1 && pose != HANIM_DROP ? p->x - g_game.cam_x - sc_x : i * 28);
+            sc_off[i].y = (int16_t)(scene_mode == 1 && pose != HANIM_DROP ? p->y - sc_y : i * -10);
+        }
+        if (pose == HANIM_WALK) {               /* on the way they come to where the arcade's are */
+            int16_t tx = (int16_t)(i * 28), ty = (int16_t)(i * -10);
+            for (int k = 0; k < 2; k++) {
+                if (sc_off[i].x < tx) sc_off[i].x++; else if (sc_off[i].x > tx) sc_off[i].x--;
+            }
+            if (sc_off[i].y < ty) sc_off[i].y++; else if (sc_off[i].y > ty) sc_off[i].y--;
+        }
+        slot_want(SLOT_P1 + i, p->cur_fid, (i == 0 || p->hero_id == g_players[0].hero_id) ? 255 : p->hero_id);
+    }
+    sc_track = 1;
+
+    sat_count = (uint8_t)(sc_base + sc_n);
+    for (int i = MAX_PLAYERS - 1; i >= 0; i--) if (g_players[i].active) {
+        uint8_t pal = (i == 0 || g_players[i].hero_id == g_players[0].hero_id) ? 2 : 3;
+        sat_picture(SLOT_P1 + i, sc_x + sc_off[i].x, sc_y + sc_off[i].y, (uint8_t)(sc_pose >> 8 & 1), pal);
+    }
+    if (!(sc_pose & 0x200)) for (int i = 0; i < MAX_PLAYERS; i++) if (g_players[i].active)
+        sat_push(sc_x + sc_off[i].x - 16, sc_y + sc_off[i].y - 4, 0x0C, TILE_ATTR(3, 1, 0, 0, TILE_SHADOW));
+}
+
+/* The list: the edges, then whatever was put behind the scene's sprites, then those */
+static void scene_sprites(void) {
+    uint8_t own = (uint8_t)(sc_base + sc_n), first = sc_n ? sc_base : 0;
+    SatEntry *edge_last = &sat_buf[sc_base - 1];
+    if (sat_count > own) {
+        edge_last->size_link = (edge_last->size_link & 0xFF00) | own;
+        sat_buf[sat_count - 1].size_link = (sat_buf[sat_count - 1].size_link & 0xFF00) | first;
+    } else edge_last->size_link = (edge_last->size_link & 0xFF00) | first;
+    dma_put((uint32_t)sat_buf, VRAM_SAT, (uint16_t)(sat_count * 4), 2, 0);
+}
+
+static void scene_pages(uint8_t a, uint8_t b) { BANK_300000 = a; BANK_380000 = b; }
+
+/* The two players' colours in line 3 of a scene: the nearest ones there are */
+static void scene_pens(const uint16_t *want, uint8_t *pen) {
+    pen[0] = 0;
+    for (int i = 1; i < 16; i++) {
+        uint16_t c = want[i], best = 0xFFFF;
+        for (int k = 1; k < 14; k++) {
+            uint16_t o = pal_want[48 + k];
+            int16_t r = (int16_t)((c >> 1 & 7) - (o >> 1 & 7)), g = (int16_t)((c >> 5 & 7) - (o >> 5 & 7)), b = (int16_t)((c >> 9 & 7) - (o >> 9 & 7));
+            uint16_t d = (uint16_t)(3 * r * r + 5 * g * g + 2 * b * b);
+            if (d < best) { best = d; pen[i] = (uint8_t)k; }
+        }
+    }
+}
+
+/* Plays a scene to its end. Returns 1 if one of the buttons in `skip` cut it short. The last picture stays. */
+uint8_t render_scene(uint8_t id, uint16_t skip) {
+    const SceneDef *s = &SCENES[id];
+    uint8_t mode = g_game.mode, r = 0, skipped = 0;
+    uint32_t due;
+    g_game.mode = MODE_SCENE;
+    dark();                                 /* until the first picture is there */
+    scene_on = scene_dark = 1;
+    scene_mode = s->mode;
+    dma_n = 0; budget = BLANK_BYTES;
+    __asm__ volatile("move #0x2700, %sr");
+    vdp_reg(11, 3);                         /* every line has its own scroll */
+    vdp_set_vram_write(0);
+    for (int i = 0; i < 16; i++) VDP_DATA = 0;
+    for (int i = 0; i < 8 * 16; i++) VDP_DATA = 0xFFFF;             /* the edges */
+    vdp_clear_plane(VRAM_PLANE_A, 0x8000);
+    vdp_clear_plane(VRAM_PLANE_B, 0x8000);
+    vdp_dma_vram(HUD_TILES_ADDR, TILE_HUD_BASE * 32, HUD_TILES_LEN / 2);
+    if (scene_mode == 1) {                  /* the status bar's ground gets a colour: something may move behind it */
+        const uint8_t *f = (const uint8_t *)HUD_TILES_ADDR;
+        for (uint16_t i = 0; i < 72 * 32; i++) {
+            uint8_t b = f[i];
+            if (!(b & 0xF0)) b |= 0x40;
+            if (!(b & 0x0F)) b |= 0x04;
+            slot_buf[i] = b;
+        }
+        vdp_dma_vram((uint32_t)slot_buf, TILE_HUD_BASE * 32, 72 * 16);
+    }
+    vdp_reg(15, 2);
+    __asm__ volatile("move #0x2000, %sr");
+    for (int i = 0; i < NUM_VRAM_SLOTS; i++) render_slot_clear(i);
+    lut_p2.which = 0;
+    common_done = 0;                        /* its place is the ring now */
+    fade_level = 8; fade_dir = 0; flash = 0;
+    for (int i = 0; i < 64; i++) pal_want[i] = 0;
+    if (scene_mode) for (int i = 0; i < 16; i++) pal_want[32 + i] = HERO_PALS_MD[g_players[0].hero_id][i];
+    pal_dirty = 1;
+
+    scene_pages((uint8_t)(8 + s->pcm), s->page);
+    sc_src = (const uint16_t *)(0x380000UL + s->offset);
+    sc_n = 0; sc_track = 0;
+    for (uint32_t *z = (uint32_t *)common_fx, *end = z + sizeof common_fx / 4; z < end; ) *z++ = 0;     /* as the packer found it */
+    sat_count = 0;
+    if (scene_mode == 1) { sc_base = 1; sat_push(319, 223, 0, 0); sat_buf[0].y = 0; }
+    else {
+        sc_base = SC_NO_SPLIT;
+        for (int i = 0; i < 7; i++) { sat_push(0, i * 32, 0x07, 0x8000 | 1); sat_push(304, i * 32, 0x07, 0x8000 | 1); }
+    }
+
+    due = vblank_count;
+    for (;;) {
+        budget = BLANK_BYTES;
+        dma_n = 0;
+        if ((int32_t)(vblank_count + 1 - due) >= 0) {   /* the coming blank shows it */
+            r = scene_next();
+            if (!r) break;
+            if (r == 2) due += 1 + sc_hold;
+        }
+        if (scene_dark && r == 2) {
+            if (scene_mode == 1) {
+                for (int i = 0; i < 16; i++) hud_want[i] = HUD_PAL0[i];
+                scr_plane = VRAM_WINDOW;
+                scr_fill(hud_tile(64));
+                hud_hero[0] = hud_hero[1] = 255;
+                render_hud();
+                scr_dirty = 0;
+                scene_send();
+                for (int y = 0; y < 4; y++) vdp_dma_vram((uint32_t)scr[y], (uint16_t)(VRAM_WINDOW + y * 128), 40);
+                vdp_set_hud_mode(1);
+            }
+        }
+        sat_count = (uint8_t)(sc_base + sc_n);
+        if (scene_mode && (r == 2 || !scene_dark)) scene_players();
+        scene_sprites();
+        colours_update();
+        vdp_wait_vblank();
+        render_commit();
+        if (scene_dark && r == 2) {
+            vdp_reg(1, 0x74);
+            scene_dark = 0;
+            due = vblank_count + 1 + sc_hold;
+        }
+        g_game.frame++;
+        audio_update();
+        frame_inputs();
+        if ((g_game.pad1_trig | g_game.pad2_trig) & skip) { skipped = 1; break; }
+    }
+    /* the pages go back when the Z80 has let go of them */
+    audio_note(2, SND_SILENT); audio_note(3, SND_SILENT);
+    for (int i = 0; i < 3; i++) scene_send();
+    scene_pages(6, 7);
+    g_game.mode = mode;
+    return skipped;
+}
+
+/* The title: the last picture of the scene with the logo, and the arcade's letters on it */
+static void title_text(int16_t x, int16_t y, const char *s) {
+    static const char have[] = LETTERS_TEXT;
+    for (; *s; s++, x += 8) for (uint8_t k = 0; have[k]; k++) if (have[k] == *s) {
+        sat_push(x, y, 0, TILE_ATTR(LETTERS_LINE, 1, 0, 0, LETTERS_TILE + k));
+        break;
+    }
+}
+
+void render_title_screen(void) { vdp_wait_vblank(); vdp_dma_vram(LETTERS_ADDR, (uint16_t)(LETTERS_TILE * 32U), LETTERS_LEN / 2); vdp_reg(15, 2); z80_dma_flag(0); }
+
+void render_title_update(void) {
+    budget = BLANK_BYTES;
+    dma_n = 0;
+    sat_count = (uint8_t)(sc_base + sc_n);
+    if (g_game.frame & 32) {
+        if (g_game.stage) {
+            char s[2] = { (char)('1' + g_game.stage), 0 };
+            title_text(88, 124, "START FROM STAGE");
+            title_text(224, 124, s);
+        } else title_text(116, 124, "PRESS START");
+    }
+    scene_sprites();
+    colours_update();
+}

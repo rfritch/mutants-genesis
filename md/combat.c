@@ -360,15 +360,46 @@ static void keep_on_screen(Player *p) {
     if (p->x > g_game.cam_x + 300) p->x = g_game.cam_x + 300;
 }
 
-void combat_animate_players(void) {
+/* They dive into the stage from the left: g_game.entrance pictures are left */
+void combat_entrance(void) {
+    uint8_t n = g_game.entrance;
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        Player *p = &g_players[i];
+        if (!p->active) continue;
+        if (n && p->state != HANIM_FLY) player_set_state(p, HANIM_FLY);
+        p->x = g_game.cam_x + 64 + i * 24 - n * 5;
+        p->z = n * 4 > 8 ? n * 4 - 8 : 0;
+        if (!n) player_set_state(p, HANIM_IDLE);
+        else anim_step(&HERO_ANIM_TABLE[p->hero_id][HANIM_FLY], &p->anim_idx, &p->anim_timer, 0);
+        p->cur_fid = HERO_ANIM_TABLE[p->hero_id][p->state].start_fid + p->anim_idx;
+    }
+}
+
+/* The end of the first stage: to the back and out to the right */
+void combat_walk_out(void) {
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        Player *p = &g_players[i];
+        if (!p->active) continue;
+        int16_t to = LANE_Y_MIN + 12 + i * 10;
+        if (p->state != HANIM_WALK) player_set_state(p, HANIM_WALK);
+        p->facing_left = 0;
+        p->invuln_timer = 0;
+        if (p->y > to + 1) p->y -= 2; else if (p->y < to) p->y++;
+        if (p->x < g_game.cam_x + 380 && (p->y <= to + 1 || (g_game.frame & 1))) p->x += 3;
+        anim_step(&HERO_ANIM_TABLE[p->hero_id][HANIM_WALK], &p->anim_idx, &p->anim_timer, 1);
+        p->cur_fid = HERO_ANIM_TABLE[p->hero_id][HANIM_WALK].start_fid + p->anim_idx;
+    }
+}
+
+void combat_animate_players(uint8_t pose) {
     for (int i = 0; i < MAX_PLAYERS; i++) {
         Player *p = &g_players[i];
         if (!p->active) continue;
         const AnimDef *ad = &HERO_ANIM_TABLE[p->hero_id][p->state];
         if (p->z > 0 || p->vz) {        /* land first */
             p->z += p->vz >> 2; p->vz -= 2;
-            if (p->z <= 0) { p->z = 0; p->vz = 0; player_set_state(p, HANIM_VICTORY); }
-        } else if (p->state != HANIM_VICTORY) player_set_state(p, HANIM_VICTORY);
+            if (p->z <= 0) { p->z = 0; p->vz = 0; player_set_state(p, pose); }
+        } else if (p->state != pose) player_set_state(p, pose);
         else anim_step(ad, &p->anim_idx, &p->anim_timer, 1);
         p->invuln_timer = 0;
         p->cur_fid = HERO_ANIM_TABLE[p->hero_id][p->state].start_fid + p->anim_idx;

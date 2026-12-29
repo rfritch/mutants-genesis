@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from emu import Emu
 
 NAMES = ['Cyclops', 'Colossus', 'Wolverine', 'Storm', 'Nightcrawler', 'Dazzler']
-TITLE, SELECT, INTRO, PLAY, CLEAR, OVER, ENDING = range(7)
+TITLE, SELECT, SCENE, PLAY, CLEAR, OVER = range(6)
 P_IDLE, P_WALK, P_JUMP, P_FLY, P_BLOW = range(5)
 P_THROW, P_HURT, P_KNOCK, P_GETUP, P_POWER, P_VICTORY, P_WALKUP = range(12, 19)
 E_IDLE, E_WALK, E_ATK1, E_ATK2, E_ATK3, E_ATK4, E_HURT, E_DOWN, E_GETUP = range(9)
@@ -97,7 +97,7 @@ class Bot:
     def pads(self, mode, t):
         out = set()
         if mode == PLAY: out = self.fight()
-        elif mode == TITLE and t == 420: out = {'START'}
+        elif mode == TITLE and t == 120: out = {'START'}
         elif mode == SELECT and t >= 90 and t % 24 == 0:
             cur = self.e.get('g', 'sel_p1')
             out = {'B'} if cur == self.hero else {'RIGHT'} if cur % 3 != self.hero % 3 else {'DOWN'}
@@ -144,7 +144,7 @@ class Recorder:
 
 def play(hero, seed, record=None, talk=False, limit=150000):
     e = Emu(); bot = Bot(e, hero, seed); rec = Recorder(record) if record else None
-    out = dict(hero=hero, seed=seed, deaths=0, continues=0, damage=0, done=False)
+    out = dict(hero=hero, seed=seed, deaths=0, continues=0, damage=0, stages=0, done=False); final = 0
     mode, t, hp, lives = None, 0, 0, 0
     for f in range(limit):
         m = e.get('g', 'mode')
@@ -152,6 +152,7 @@ def play(hero, seed, record=None, talk=False, limit=150000):
             if m == OVER: out['continues'] += 1
             if m == CLEAR and talk:
                 print(f"  {f / FPS / 60:5.2f} min  stage {e.get('g', 'stage') + 1} cleared, lives {e.get('p', 'lives')}, score {e.get('p', 'score')}", flush=True)
+            if m == CLEAR: out['stages'] = e.get('g', 'stage') + 1; final = e.get('p', 'score')
             mode, t = m, 0
         e.run(1, bot.pads(m, t)); t += 1
         if rec: rec.frame(e)
@@ -160,10 +161,10 @@ def play(hero, seed, record=None, talk=False, limit=150000):
             n, l = e.get('p', 'hp'), e.get('p', 'lives')
             out['damage'] += max(0, hp - n); out['deaths'] += l < lives
             hp, lives = n, l
-        if m == ENDING:
-            out['done'] = True
-            if t > (900 if record else 5): break
-    out.update(frames=f + 1, score=e.get('p', 'score'), stage=e.get('g', 'stage') + 1)
+        if m == SCENE and out['stages'] == 8:       # the ending
+            out['done'] = True; final = e.get('p', 'score')
+            if not record or e.get('g', 'stage') != 7: break
+    out.update(frames=f + 1, score=final if out['done'] else e.get('p', 'score'), stage=e.get('g', 'stage') + 1)
     if rec: rec.close()
     return out
 

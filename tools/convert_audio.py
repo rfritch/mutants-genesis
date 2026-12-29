@@ -46,6 +46,7 @@ VOICES = [
     ("VOX_XMEN",    0x1844B9, 19500, 1.15),                 # "X-Men!"
     ("VOX_KO",      0x0BC4C1, 15000, 1.15),                 # a boss goes down
     ("VOX_NICE",    0x108332, 20062, 0.75),                 # "Nice job!"
+    ("VOX_CALL",    0x0CE584, 19999, 1.10),                 # "X-Men!" (Professor X)
     ("VOX_CYCLOPS", 0x0C0000, 19999, 0.65),                 # the heroes' names, in the order of HERO_*
     ("VOX_COLOSSUS", 0x0C192D, 19999, 0.70),
     ("VOX_WOLVERINE", 0x0C3445, 19999, 0.86),
@@ -62,8 +63,20 @@ SONGS = [
     ("TITLE", 0xE7, 0), ("INTRO", 0xE2, 3197), ("SELECT", 0xDB, 2356),
     ("STAGE1", 0xD0, 3417), ("STAGE2", 0xD1, 3700), ("STAGE3", 0xD2, 3418), ("STAGE4", 0xD3, 3416),
     ("STAGE5", 0xD4, 3101), ("STAGE6", 0xD5, 4069), ("STAGE7", 0xD6, 2640), ("STAGE8", 0xD7, 1885),
-    ("BOSS", 0xD8, 2065), ("CLEAR", 0xD9, 0), ("ENDING", 0xE5, 3735),
+    ("BOSS", 0xD8, 2065), ("CLEAR", 0xDA, 0), ("ENDING", 0xE5, 3735),
+    # under the story scenes: played as long as the scene lasts
+    ("TITLE2", 0xE8, 0), ("CALL", 0xDC, 0, 700), ("ISLAND", 0xDD, 0), ("KITTY", 0xDE, 0, 400), ("CALL2", 0xE0, 0, 560), ("SPACE", 0xE1, 0, 500),
 ]
+# What is only heard in the story scenes: its number in the sound program, seconds,
+# which bank: 0 = up to stage 3, 1 = after that. Kept apart (scene_pcm0/1.bin), see md/scene.c
+SCENE_SOUNDS = [
+    (0x3B, 2.6, 0, 1), (0x34, 2.6, 0), (0x7A, 0.95, 0), (0xBB, 0.75, 0), (0x40, 1.5, 0), (0x5B, 2.5, 0, 1), (0x36, 2.6, 0), (0xAD, 0.5, 1), (0x24, 2.2, 1), (0x4F, 1.8, 1),
+    (0x17, 1.8, 1), (0xA8, 0.35, 1), (0x41, 0.9, 1), (0xC7, 2.5, 1),
+    # spoken: Magneto, Professor X, Kitty Pryde, Mystique
+    (0x9F, 1.6, 0), (0xA0, 3.55, 0), (0xA1, 3.35, 0), (0xA2, 1.3, 0), (0x7E, 1.6, 0), (0x80, 1.85, 0), (0x81, 3.0, 0), (0x82, 0.85, 0), (0x83, 2.15, 0), (0x8C, 1.9, 1),
+    (0x84, 2.4, 1), (0x8E, 2.65, 1), (0x85, 3.35, 1), (0x86, 2.9, 1), (0x87, 1.5, 1), (0x88, 3.0, 1), (0x89, 1.85, 1),
+]
+SCENE_KNOWN = {0xA3: "VOX_XMEN", 0x7F: "VOX_CALL", 0xBA: "VOX_NICE", 0xAC: "VOX_LAUGH"}       # heard in the game too
 # loudest value of each stream; together they stay inside 8 bits, so nothing ever clips
 PEAK_DRUM, PEAK_TONE, PEAK_SFX = 45, 20, 42
 FM_QUIETER = 3          # steps of 0.75 dB, to sit right beside the samples
@@ -144,7 +157,7 @@ def record(rom):
     subprocess.run([host_gcc(), "-O2", "-w", "-o", str(LOGS / "ym2151.exe"), str(ROOT / "tools/ym2151.c"), "-lm"], check=True)
     (LOGS / "z80.bin").write_bytes(rom.z80); (LOGS / "pcm.bin").write_bytes(rom.pcm)
     run = [subprocess.Popen([str(exe), str(LOGS / "z80.bin"), str(LOGS / "pcm.bin"),
-                             str(int((2 * loop / FPS if loop else 20) + 40)), str(code), "0", str(LOGS / name)]) for name, code, loop in SONGS]
+                             str(int((2 * loop / FPS if loop else 20) + 40)), str(code), "0", str(LOGS / name)]) for name, code, loop, *_ in SONGS]
     assert all(p.wait() == 0 for p in run)
 
 
@@ -272,9 +285,9 @@ class FM:
 
 def convert_song(args):
     """One song: per frame the YM2612 writes and the sample notes (still by arcade address)."""
-    name, _, loop = args
+    name, _, loop, *cut = args
     ev, last = load(name)
-    start, end = None, last + 2
+    start, end = None, min([last + 2] + cut)
     if loop:                                    # the first moment from which the song repeats itself
         def sig(f): return {(e[0], e[1], e[2]) + e[3:5] for e in ev.get(f, ()) if e[0] == 1 or (e[0] == 0 and e[1] == 8 and e[2] & 0x78)}
         miss = [f for f in range(1500) if not sig(f) <= sig(f + loop) | sig(f + loop - 1) | sig(f + loop + 1)]
@@ -305,6 +318,7 @@ def main():
     with ProcessPoolExecutor(7) as ex:
         songs = list(ex.map(convert_song, SONGS))
         effects = list(ex.map(record_effect, [(pcm, e) for e in EFFECTS]))
+        scene = list(ex.map(record_effect, [(pcm, (hex(c), c, sec, 0)) for c, sec, *_ in SCENE_SOUNDS]))
 
     # ---- which samples are drums (always the same pitch), which are instruments
     use = defaultdict(list)
@@ -345,6 +359,25 @@ def main():
     # which swing and which blow belongs to each hero's moves
     m68 = rom.rom68k
     moves = {k: [[names.index(EVENT_SFX[m68[at + h * 16 + (4 if h == 0 and mv == 5 else mv)]]) for mv in HERO_MOVES] for h in range(6)] for k, at in (("swing", 0x275E8), ("hit", 0x2C7E2))}
+
+    # the scenes' own: longer ones are cut where it is quiet, because no sample may cross a 32 KB line
+    apart, codes_at = [Bank(), Bank()], [{k: [(0, names.index(v))] for k, v in SCENE_KNOWN.items()} for _ in range(2)]
+    for (code, sec, *banks), (w, _) in zip(SCENE_SOUNDS, scene):
+        full, low = resample(w, 62500, RATE, 140), resample(w, 62500, RATE / 2, 280)
+        half = bool(code < 0x7E and upper(full) < 0.12); x = fade(low if half else full, 200); rate = RATE / 2 if half else RATE
+        x = np.tanh(x / np.abs(x).max() * 2.2) / np.tanh(2.2); parts, at = [], 0
+        while len(x) - at > 32000:
+            lo, hi = at + 16000, at + 32000; e = np.convolve(np.abs(x[lo:hi]), np.ones(400) / 400, "same")
+            step = rate / FPS; cut = int(round((lo + int(np.argmin(e))) / step) * step); parts.append((at, cut)); at = cut
+        for bk in banks:
+            codes_at[bk][code] = []
+            for a, b in parts + [(at, len(x))]:
+                y = x[a:b].copy(); y[-60:] *= np.linspace(1, 0, min(60, len(y)))
+                pg, o = apart[bk].add(np.round(y * PEAK_SFX).astype(np.int8).tobytes() + bytes(48))
+                codes_at[bk][code].append((round(a / rate * FPS), len(table))); names.append(f"SCENE_{code:02X}")
+                table.append((0x80 | pg, o, (len(y) * (2 if half else 1) + 15) // 16, 0, 0 if half else 1))
+    for i, bk in enumerate(apart): (BUILD / f"scene_pcm{i}.bin").write_bytes(bk.data())
+    print("Only in scenes:", [len(bk.data()) // 1024 for bk in apart], "KB")
     n_sfx = len(table)
 
     drums = {k for k, v in use.items() if len({n["pitch"] for n in v}) <= 2}
@@ -483,13 +516,14 @@ def main():
     data = bank.data()
     size = Counter()
     for k, v in stored.items(): size["beside" if k[-1] == 1 else "drums" if isinstance(k[0], tuple) else "instruments"] += v[2] / 1024
-    print("  KB:", {k: round(v) for k, v in size.items()}, f"in {len(stored)} pieces, effects {sum(t[2] / (1 if t[4] else 2) for t in table[:n_sfx]) // 64:.0f} KB")
+    print("  KB:", {k: round(v) for k, v in size.items()}, f"in {len(stored)} pieces, effects {sum(t[2] / (1 if t[4] else 2) for t in table[:n_sfx] if t[0] < 128) // 64:.0f} KB")
     (BUILD / "pcm_bank.bin").write_bytes(data)
     (BUILD / "bgm_bank.bin").write_bytes(blob)
     (BUILD / "z80_pcm.bin").write_bytes(z80driver.build())
     # 8 bytes: page, 0, pointer (low byte first, as the Z80 wants it), blocks (the same), step fraction, step
     (BUILD / "snd_table.bin").write_bytes(b"".join(struct.pack("<BBHHBB", p, 0, 0x8000 | o, n, fr, st) for p, o, n, fr, st in table))
     (BUILD / "audio_meta.json").write_text(json.dumps(dict(sfx=[dict(name=names[i], blocks=table[i][2]) for i in range(n_sfx)], moves=moves, bgm=meta,
+                                                           scene=[{str(k): v for k, v in c.items()} for c in codes_at], songs={str(x[1]): i for i, x in enumerate(SONGS)},
                                                            codes=[list(k) for k in codes], silent=silent), indent=1))
     print(f"Samples {len(data) // 1024} KB, songs {len(blob) // 1024} KB, {len(table)} notes; left out: "
           f"{dropped[True]} of {total[True]} drum hits, {dropped[False]} of {total[False]} instrument notes")

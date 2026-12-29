@@ -15,12 +15,25 @@ def until(e, mode, limit=600, pad=''):
     raise SystemExit(f"mode {mode} not reached, still in {e.get('g', 'mode')}")
 
 
+def skip(e, limit=400):
+    """Past a story scene, if one comes."""
+    while e.get('g', 'mode') != 2 and e.get('g', 'mode') != 3: e.run(1)
+    while e.get('g', 'mode') == 2: e.run(2, 'START'); e.run(4)
+
+
+def title(e):
+    """From power-on to the title: past the story, but not past the logo's entrance."""
+    e.run(40); e.tap('START')
+    until(e, 0, 900); e.run(5)
+
+
 def start(stage, hero, p2=None, **kw):
-    e = Emu(**kw); e.run(60)
+    e = Emu(**kw); title(e)
     for _ in range(stage): e.tap('RIGHT')
     e.tap('START'); until(e, 1); e.run(20); e.set('g', 'sel_p1', hero); e.run(5)
     if p2 is not None: e.tap('', 'START'); e.set('g', 'sel_p2', p2); e.run(3); e.tap('', 'B')
-    e.tap('B'); until(e, 2); e.run(40); e.tap('B'); until(e, 3); e.run(3)
+    e.tap('B'); skip(e); until(e, 3); e.run(3)
+    while e.get('g', 'entrance'): e.run(1)
     return e
 
 

@@ -65,7 +65,6 @@ extern volatile uint32_t vblank_count;
 extern volatile uint16_t hud_split_enabled;
 extern uint16_t pal0_hud_cram[16];
 extern uint16_t pal0_bg_cram[16];
-extern uint16_t sel_top_cram[48], sel_bot_cram[48];
 
 static inline void vdp_reg(uint8_t reg, uint8_t val) {
     VDP_CTRL = (uint16_t)(0x8000 | ((uint16_t)reg << 8) | val);
@@ -175,7 +174,7 @@ static void vdp_init(void) {
 static inline void vdp_set_hud_mode(int mode) {
     hud_split_enabled = (uint16_t)mode;
     vdp_reg(18, (mode == 1) ? 0x04 : 0x00);
-    vdp_reg(10, (mode == 2) ? 104 : 31);
+    vdp_reg(10, 31);
     vdp_reg(0,  mode ? 0x14 : 0x04);
 }
 

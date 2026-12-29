@@ -23,7 +23,7 @@ def tool(name):
     return t or sys.exit(f"Cannot find m68k-elf-{name}. Put it on the PATH or its folder in GCC_BIN.")
 
 
-ROM_SIZE = 0x400000  # 4 MB, the most a cartridge can hold without bank switching
+ROM_SIZE = 0x400000  # what the 68000 sees at once; the story scenes come after it, in pages of 512 KB
 DATA_BASE = 0x020000  # Reserve 128 KB (0x000200..0x01FFFF) for 68k code + rodata
 
 
@@ -52,14 +52,18 @@ def main():
         run(sys.executable, "tools/convert_sprites.py")
     if rebuild_assets or not (BUILD / "waves.json").exists():
         run(sys.executable, "tools/convert_waves.py")
-    if rebuild_assets or not (BUILD / "title.bin").exists():
-        run(sys.executable, "tools/convert_title.py")
     if rebuild_assets or not (BUILD / "audio_meta.json").exists():
         run(sys.executable, "tools/convert_audio.py")
+    if not (BUILD / "scenes/c7.npz").exists():
+        run(sys.executable, "tools/record_scenes.py")
+    if rebuild_assets or not (BUILD / "scenes_meta.json").exists():
+        run(sys.executable, "tools/convert_scenes.py")
 
     stages_meta = json.loads((BUILD / "stages_meta.json").read_text())
     sprites_meta = json.loads((BUILD / "sprites_meta.json").read_text())
     audio_meta = json.loads((BUILD / "audio_meta.json").read_text())
+
+    scenes_meta = json.loads((BUILD / "scenes_meta.json").read_text())
 
     # Pack all binary assets into the ROM starting at DATA_BASE
     rom = bytearray(b"\xFF" * ROM_SIZE)
@@ -86,16 +90,26 @@ def main():
     put_asset("PORTRAITS32", (BUILD / "portraits_32.bin").read_bytes(), 32)
     put_asset("SPR_FRAMES", (BUILD / "spr_frames.bin").read_bytes(), 16)
     put_asset("SPR_PIECES", (BUILD / "spr_pieces.bin").read_bytes(), 16)
-    put_asset("SPR_TILES", (BUILD / "spr_tiles.bin").read_bytes(), 32)
     put_asset("STATIC_FX", (BUILD / "static_fx.bin").read_bytes(), 32)
-    put_asset("TITLE", (BUILD / "title.bin").read_bytes(), 32)
+    put_asset("LETTERS", (BUILD / "letters.bin").read_bytes(), 32)
     put_asset("CAST_PENS", (BUILD / "cast_pens.bin").read_bytes(), 16)
     put_asset("COMMON_FX", (BUILD / "common_fx.bin").read_bytes(), 32)
+    put_asset("SPR_TILES", (BUILD / "spr_tiles.bin").read_bytes(), 32)
 
     stage_addrs = []
     for i in range(8):
         addr = put_asset(f"STAGE_{i+1}", (BUILD / f"stage_{i+1}.bin").read_bytes(), 32)
         stage_addrs.append(addr)
+
+    # While a scene plays, other pages are switched in at 0x300000: whatever it needs must lie below
+    heroes = 1 + max(sf + nf - 1 for h in sprites_meta["hero_anim_map"] for sf, nf, _ in h)
+    spr = next(int(d.split()[2][:-2], 16) for d in defs if d.startswith("#define SPR_TILES_ADDR"))
+    top = max(struct.unpack_from(">IHB", (BUILD / "spr_frames.bin").read_bytes(), 10 * i)[0] for i in range(heroes))
+    assert spr + top + 78 * 32 <= 0x300000 and all(int(d.split()[2][:-2], 16) < 0x300000 for d in defs if "_ADDR" in d and "STAGE" not in d and "SPR_TILES" not in d)
+    for name in ("scene_pcm0", "scene_pcm1", *(f"scene_page{i}" for i in range(scenes_meta["pages"]))):
+        page = (BUILD / f"{name}.bin").read_bytes()
+        assert len(page) <= 0x80000, name
+        rom += page + b"\xFF" * (0x80000 - len(page))
 
     # Generate build/layout.h
     lines = [
@@ -116,6 +130,13 @@ def main():
         + ", ".join(f"0x{a:06X}UL" for a in stage_addrs)
         + " };"
     )
+
+    # Story scenes
+    lines.append("enum { " + ", ".join(f"SCENE_{s['name']}" for s in scenes_meta["scenes"]) + " };")
+    lines.append(f"static const SceneDef SCENES[{len(scenes_meta['scenes'])}] = {{ "
+                 + ", ".join(f"{{{s['mode']}, {s['pcm']}, {10 + s['page']}, 0, 0x{s['offset']:X}UL}}" for s in scenes_meta["scenes"]) + " };")
+    for k, v in scenes_meta["letters"].items():
+        lines.append(f"#define LETTERS_{k.upper()} " + json.dumps(v))
 
     # Effects, and what the numbers in the songs stand for
     sfx = [str(s["blocks"]) for s in audio_meta["sfx"]]
@@ -216,6 +237,8 @@ def main():
     assert len(code) <= DATA_BASE, f"68k code ({len(code):#x}) exceeds DATA_BASE ({DATA_BASE:#x})"
     rom[: len(code)] = code
 
+    struct.pack_into(">I", rom, 0x1A4, len(rom) - 1)
+
     # Compute & patch official Sega Genesis 16-bit ROM checksum at 0x018E
     words = np.frombuffer(bytes(rom[0x200:]), dtype=">u2")
     checksum = int(words.astype(np.uint64).sum()) & 0xFFFF
@@ -223,7 +246,7 @@ def main():
 
     OUT.write_bytes(rom)
     print(
-        f"\nSUCCESS: {OUT} ({ROM_SIZE // 1024} KB ROM, checksum=0x{checksum:04X})\n"
+        f"\nSUCCESS: {OUT} ({len(rom) // 1024} KB ROM, checksum=0x{checksum:04X})\n"
         f"  68k code: {len(code) // 1024} KB | Assets used: {(cursor - DATA_BASE) // 1024} KB | "
         f"Free ROM: {(ROM_SIZE - cursor) // 1024} KB"
     )

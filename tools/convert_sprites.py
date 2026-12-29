@@ -28,6 +28,7 @@ HERO_ANIMS = [
     ("BACK", [(7, 5)]), ("STOMP", [(7, 10)]), ("THROW", [(8, 0)]), ("HURT", [(4, 0)]),
     ("KNOCKDOWN", [(4, 3)]), ("GETUP", [(4, 9)]), ("POWER", [(6, 0)]), ("VICTORY", [(0, 8)]), ("WALKUP", [(2, 1)]),
     ("BACKDOWN", [(4, 5)]), ("BACKUP", [(4, 10)]),
+    ("LOOK", [(0, 9)]), ("DROP", [(3, 2)]),         # only in the story scenes
 ]
 # not everybody has every move: what stands in its place (Dazzler can throw too, but in the arcade she hardly ever gets to)
 HERO_OWN = {(0, "BACK"): [(7, 4)], (1, "THROW"): [(8, 1)], (5, "THROW"): [(7, 3)],
@@ -471,14 +472,15 @@ def portraits(rom, pals):
     sheet = Image.new("RGB", (384, 96))
     for h, code in enumerate([0x0640, 0x0650, 0x0680, 0x0690, 0x06C0, 0x06D0]):
         blk = rom.render_sprite_block(code, 4, 4)
-        blk = np.where(blk == 15, 0, blk).astype(np.uint8)
         blk[63] = blk[20, 0]        # close the white frame, open at the bottom in the arcade's picture
+        full = blk.astype(np.uint8)
+        blk = np.where(blk == 15, 0, blk).astype(np.uint8)      # the status bar has no pen 15
         # average the colours of 2x2 pixels, then take the nearest colour of the hero's palette
         m = blk != 0
         n = m.reshape(32, 2, 32, 2).sum((1, 3))
         avg = (pals[h][blk].astype(int) * m[..., None]).reshape(32, 2, 32, 2, 3).sum((1, 3)) // np.maximum(n, 1)[..., None]
         small = np.where(n >= 2, nearest(avg.reshape(-1, 3), pals[h][1:15]).reshape(32, 32), 0).astype(np.uint8)
-        for a, k, o in ((blk, 8, p64), (small, 4, p32)):
+        for a, k, o in ((full, 8, p64), (small, 4, p32)):
             for ty in range(k):
                 for tx in range(k):
                     o += pack_tile_4bpp(a[ty * 8:ty * 8 + 8, tx * 8:tx * 8 + 8])

@@ -39,7 +39,7 @@ _vectors:
 
 | 0x000100 - 0x0001FF: Official Sega Mega Drive / Genesis ROM Header
 _header:
-    .ascii  "SEGA MEGA DRIVE "                          | 0x100: Console name (16)
+    .ascii  "SEGA SSF        "                          | 0x100: Console name (16): more than 4 MB, in 512 KB pages
     .ascii  "FAN PROJECT     "                          | 0x110: Copyright (16)
     .ascii  "MUTANTS                                         " | 0x120: Domestic name (48)
     .ascii  "MUTANTS                                         " | 0x150: Overseas name (48)
@@ -47,7 +47,7 @@ _header:
     .word   0x0000                                      | 0x18E: Checksum (patched by build.py)
     .ascii  "J               "                          | 0x190: I/O support (3-btn / 6-btn) (16)
     .long   0x00000000                                  | 0x1A0: ROM start
-    .long   0x003FFFFF                                  | 0x1A4: ROM end (4 MB)
+    .long   0x003FFFFF                                  | 0x1A4: ROM end (patched by build.py)
     .long   0x00FF0000                                  | 0x1A8: RAM start
     .long   0x00FFFFFF                                  | 0x1AC: RAM end
     .ascii  "            "                              | 0x1B0: SRAM (none) (12)
@@ -72,6 +72,16 @@ _start:
     | Hold Z80 bus & reset during RAM init
     move.w  #0x0100, 0xA11100
     move.w  #0x0100, 0xA11200
+
+    | Cartridge pages 1-7 where they belong (a reset leaves them as they were)
+    lea     0xA130F3, %a0
+    moveq   #1, %d0
+.pages:
+    move.b  %d0, (%a0)
+    addq.l  #2, %a0
+    addq.w  #1, %d0
+    cmpi.w  #8, %d0
+    bne.s   .pages
 
     | Zero all 64KB Work RAM (0xFF0000..0xFFFF00, leaving top 256B for SP)
     lea     0xFF0000, %a0
@@ -118,20 +128,10 @@ _vblank_isr:
     beq.w   .vb_done
     lea     0xC00004, %a1
     move.w  #0x8F02, (%a1)          | auto-increment 2 before a CRAM write
-    cmpi.w  #2, hud_split_enabled
-    beq.w   .vb_select
     move.l  #0xC0000000, (%a1)      | CRAM 0x00
     lea     0xC00000, %a1
     lea     pal0_hud_cram, %a0
     .rept 8
-    move.l  (%a0)+, (%a1)
-    .endr
-    bra.w   .vb_done
-.vb_select:
-    move.l  #0xC0200000, (%a1)      | CRAM 0x20: heroes of the upper row
-    lea     0xC00000, %a1
-    lea     sel_top_cram, %a0
-    .rept 24
     move.l  (%a0)+, (%a1)
     .endr
 .vb_done:
@@ -151,8 +151,6 @@ _hint_isr:
     movem.l %a0-%a1, -(%sp)
     lea     0xC00004, %a1
     move.w  #0x8F02, (%a1)
-    cmpi.w  #2, hud_split_enabled
-    beq.w   .hi_select
     move.l  #0xC0000000, (%a1)      | CRAM 0x00: the stage's colours
     lea     0xC00000, %a1
     lea     pal0_bg_cram, %a0
@@ -161,14 +159,6 @@ _hint_isr:
     .endr
     movem.l (%sp)+, %a0-%a1
     rte
-.hi_select:
-    move.l  #0xC0200000, (%a1)      | CRAM 0x20: heroes of the lower row
-    lea     0xC00000, %a1
-    lea     sel_bot_cram, %a0
-    .rept 24
-    move.l  (%a0)+, (%a1)
-    .endr
-    movem.l (%sp)+, %a0-%a1
 .hi_ret:
     rte
 

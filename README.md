@@ -1,7 +1,8 @@
 # Mutants for the Genesis
 
 An engine for the Sega Genesis / Mega Drive, with the tools that turn **your own copy** of the arcade files of Konami's *X-Men* (1992)
-into a playable beat 'em up on a plain 4 MB cartridge: no add-on, no extra chip.
+into a playable beat 'em up. No add-on and no extra processor, but the game is 6.5 MB: more than a Genesis can address at once, so the
+cartridge (or flash cartridge, or emulator) must be able to switch 512 KB pages the way Sega's own 5 MB *Super Street Fighter II* did.
 
 **No game files are included.** This repository holds only the engine and the tools. Graphics, stages, sound and music come from your own
 `xmen.zip` when you build. Please do not post built games here.
@@ -12,7 +13,10 @@ characters, *Genesis* and *Sega* belong to their owners and are named here only 
 ## What is in it
 
 Six heroes with their mutant powers, all eight stages at full length, eight bosses in the arcade's order, one or two players (the second may join at any time),
-continues, title, hero select and ending, and the arcade's own songs.
+continues, and the arcade's own songs.
+
+The arcade's story scenes, with their speech, music and effects: the intro with Magneto, the logo, the opening before stage 1, what happens
+after each boss, and the ending with its credits. They run at the arcade's pace, picture for picture. The hero select is laid out like the arcade's.
 
 Read from the arcade's program rather than made up: the colour every character wears, who comes when and how many, how soldiers
 and bosses move, choose and time their attacks, how the bosses make their entrances, how fast the heroes walk and jump, which blows make up
@@ -23,7 +27,8 @@ who carry health or a power when two or more play.
 What the arcade has and this doesn't:
 
 - Two players instead of up to six, at most five enemies at a time, four kinds of soldier.
-- About 60 colours at once. A boss has 13 to himself, the two kinds of soldier in a stage share 13, and so does player 2 with them.
+- No demonstration play and no table of scores while nobody plays: the story starts again instead. Songs stop at once where the arcade fades them out.
+- About 60 colours at once, in the story scenes too. A boss has 13 to himself, the two kinds of soldier in a stage share 13, and so does player 2 with them.
 - Gun turrets, wasps, plants, slime, bats, fish and the two bosses halfway through stages 3 and 4. Where the arcade sends a third kind of
   soldier, one of the stage's two takes his place.
 - Enemies follow the arcade's rules, not its every step. In a one-minute duel (`tools/arcade.py`) most kinds knock a hero down about as
@@ -46,11 +51,12 @@ You need:
 python build.py path/to/xmen.zip
 ```
 
+The first build also plays the arcade's program through every stage to record its story scenes, which takes about a minute.
 The game is written to `output/mutants.md`. It has been built on Windows only.
 
 ## Play
 
-Tested in PicoDrive; a short look in BlastEm. **Never tried on a real console**, and the sound mix has only been measured, not judged by ear.
+Tested in PicoDrive; a short look in BlastEm, which shows the intro and title correctly. **Never tried on a real console**, and the sound mix has only been measured, not judged by ear.
 
 | Button | Action |
 |---|---|
@@ -63,9 +69,9 @@ Tested in PicoDrive; a short look in BlastEm. **Never tried on a real console**,
 | C, then B | Flying kick |
 | C | Jump |
 | A | Mutant power: costs one of the blue balls, or 3 of the 10 points of health when none is left. On the title: pick the first stage |
-| Start | Start, pause, join as second player |
+| Start | Start, pause, join as second player, skip a story scene |
 
-One player: full speed nearly always. Two players: a few frames are lost, fewer than 1 in 100.
+One player: full speed nearly always. Two players: 2 to 3 frames in 100 are lost.
 
 ## How it works
 
@@ -82,6 +88,9 @@ One player: full speed nearly always. Two players: a few frames are lost, fewer 
 - **Colours:** the two kinds of soldier of a stage share one palette. A boss fights alone, so the palette is swapped for his own. Where two
   stages have the same soldiers in different colours, the pictures are stored once and arranged so that both sets of colours fit. The status bar has colours of its own, switched
   while the picture is being drawn.
+- **Story scenes:** `record_scenes.py` runs the arcade's program and writes down what its video chips were told in every picture.
+  `convert_scenes.py` rebuilds those pictures from Genesis tiles, sprites and colours, works out what has to reach video memory by when, and
+  `scenelz.c` packs the result. Only the scenes and their sounds lie in the pages beyond the first 4 MB. The heroes in them are the ones being played.
 - **Music:** `soundlog.c` runs the arcade's sound program and records what it tells its two sound chips. The synthesizer part goes to five
   FM voices. Drums and sampled instruments are played by the Z80, which mixes four streams at 11 kHz.
 - **Effects:** which blow, shot or power makes which sound was read from the arcade's program. Lasers and powers come from its FM chip, so
@@ -91,7 +100,7 @@ One player: full speed nearly always. Two players: a few frames are lost, fewer 
 |---|---|
 | `md/` | Genesis program: `main.c` loop and menus, `combat.c` players, `enemies.c`, `render.c` picture, `audio.c` songs and effects, `start.s` |
 | `tools/xmen_rom.py` | reads the arcade files |
-| `tools/convert_*.py` | stages, sprites, title, sound |
+| `tools/convert_*.py` | stages, sprites, story scenes, sound |
 | `tools/z80driver.py` | the Z80's program and its small assembler |
 
 ## Tests

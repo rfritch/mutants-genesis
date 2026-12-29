@@ -48,6 +48,11 @@ class Arcade:
             if self.l.arc_info(1): raise SystemExit(f'the arcade program stopped at {self.l.arc_info(2):x}')
 
 
+def build():
+    from convert_audio import host_gcc
+    subprocess.run([host_gcc(), '-O2', '-shared', '-fPIC', '-o', str(LIB), str(ROOT / 'tools/arcade68k.c')], check=True)
+
+
 def program():
     return bytes(XMenROM().rom68k)
 
@@ -128,8 +133,7 @@ def job(a): return arcade(*a[1:]) if a[0] else port(*a[1:])
 
 
 if __name__ == '__main__':
-    from convert_audio import host_gcc
-    subprocess.run([host_gcc(), '-O2', '-shared', '-fPIC', '-o', str(LIB), str(ROOT / 'tools/arcade68k.c')], check=True)
+    build()
     which = [int(x) for x in sys.argv[1:]] or range(len(KINDS)); jobs = []
     for k in which: _, stage, aim, theirs = KINDS[k]; jobs += [(1, theirs, aim), (0, stage, k, aim)]
     with ProcessPoolExecutor(8) as ex: res = list(ex.map(job, jobs))

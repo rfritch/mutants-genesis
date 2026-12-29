@@ -8,11 +8,10 @@
 enum {
     MODE_TITLE = 0,
     MODE_SELECT,
-    MODE_STAGE_INTRO,
+    MODE_SCENE,
     MODE_PLAY,
     MODE_STAGE_CLEAR,
-    MODE_GAME_OVER,
-    MODE_ENDING
+    MODE_GAME_OVER
 };
 
 /* Playable Heroes (all 6 X-Men!) */
@@ -32,7 +31,7 @@ enum {
     HANIM_BLOW0, HANIM_BLOW1, HANIM_BLOW2, HANIM_BLOW3, HANIM_BLOW6, HANIM_BLOW7,   /* the arcade's numbers */
     HANIM_BACK, HANIM_STOMP, HANIM_THROW,
     HANIM_HURT, HANIM_KNOCKDOWN, HANIM_GETUP, HANIM_POWER, HANIM_VICTORY, HANIM_WALKUP,
-    HANIM_BACKDOWN, HANIM_BACKUP, HANIM_COUNT       /* pictures of KNOCKDOWN and GETUP for someone hit from behind */
+    HANIM_BACKDOWN, HANIM_BACKUP, HANIM_LOOK, HANIM_DROP, HANIM_COUNT       /* pictures of KNOCKDOWN and GETUP for someone hit from behind */
 };
 
 /* Enemy & Boss Type Indices (match ENEMY_DEFS in convert_sprites.py) */
@@ -226,6 +225,7 @@ typedef struct {
     uint8_t  screen_shake;
     uint8_t  flash_frames;
     uint8_t  pause;
+    uint8_t  entrance;      /* the heroes are jumping into the stage */
     uint16_t mode_timer;
     uint16_t stage_w_px;    /* Total scrollable stage width in pixels */
     uint16_t stage_wA_tiles;
@@ -257,11 +257,10 @@ void render_title_screen(void);
 void render_title_update(void);
 void render_select_screen(void);
 void render_select_refresh(void);
-void render_stage_intro_screen(void);
-void render_ending_screen(void);
+uint8_t render_scene(uint8_t id, uint16_t skip);     /* plays a story scene (SCENE_* in layout.h) */
+void frame_inputs(void);
 void render_fade(int8_t dir);       /* 1 = to picture, -1 = to black; runs in render_commit */
 void render_fade_wait(void);
-void render_menu_idle(void);
 void render_slot_clear(int slot);   /* forget the picture of whoever used the slot before */
 void hud_text(int x, int y, const char *s);
 void render_text(int x, int y, const char *s);
@@ -270,7 +269,9 @@ void render_num(int x, int y, uint32_t v, int digits);
 void combat_init_player(int p_idx, uint8_t hero_id, int16_t start_x, int16_t start_y);
 void combat_least_powers(int i);     /* at least one mutant power for each player in the game */
 void combat_update_players(void);
-void combat_animate_players(void);
+void combat_animate_players(uint8_t pose);
+void combat_entrance(void);
+void combat_walk_out(void);
 void combat_update_fx(void);
 void combat_damage_enemy(int e_idx, int p_idx, uint8_t bar, uint8_t guard, int dir);
 void combat_damage_player(int p_idx, uint8_t bar, uint8_t guard, int dir);
@@ -281,5 +282,8 @@ int  anim_step(const AnimDef *ad, uint8_t *idx, uint8_t *timer, int loop);
 
 void enemies_init_stage(uint8_t stage_idx);
 void enemies_update(void);
+
+/* One of the arcade's story scenes: which speech and which page of the cartridge, where in it */
+typedef struct { uint8_t mode, pcm, page, pad; uint32_t offset; } SceneDef;
 
 #endif
