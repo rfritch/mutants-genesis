@@ -1,0 +1,17 @@
+# Everything made from the game stays on your own machine
+build/
+output/
+video/
+*.zip
+*.7z
+*.bin
+*.wav
+*.png
+*.mp4
+
+__pycache__/
+*.pyc
+*.o
+*.elf
+Thumbs.db
+.DS_Store

@@ -1,0 +1,231 @@
+/* Data structures and constants */
+#ifndef ENGINE_H
+#define ENGINE_H
+
+#include <stdint.h>
+
+/* Game modes */
+enum {
+    MODE_TITLE = 0,
+    MODE_SELECT,
+    MODE_STAGE_INTRO,
+    MODE_PLAY,
+    MODE_STAGE_CLEAR,
+    MODE_GAME_OVER,
+    MODE_ENDING
+};
+
+/* Playable Heroes (all 6 X-Men!) */
+enum {
+    HERO_CYCLOPS = 0,
+    HERO_COLOSSUS,
+    HERO_WOLVERINE,
+    HERO_STORM,
+    HERO_NIGHTCRAWLER,
+    HERO_DAZZLER,
+    HERO_COUNT
+};
+
+/* Hero animations (match HERO_ANIMS in tools/convert_sprites.py) */
+enum {
+    HANIM_IDLE = 0, HANIM_WALK, HANIM_JUMP, HANIM_JUMPKICK, HANIM_ATK1, HANIM_ATK2, HANIM_ATK3,
+    HANIM_HURT, HANIM_KNOCKDOWN, HANIM_GETUP, HANIM_POWER, HANIM_VICTORY, HANIM_COUNT
+};
+
+/* Enemy & Boss Type Indices (match ENEMY_DEFS in convert_sprites.py) */
+enum {
+    EN_SENTINEL = 0,
+    EN_HEAVY_SENT,
+    EN_ALLIGATOR,
+    EN_HOVER_SENT,
+    EN_PYRO,        /* Stage 1 Boss */
+    EN_BLOB,        /* Stage 2 Boss */
+    EN_WENDIGO,     /* Stage 3 Boss */
+    EN_NIMROD,      /* Stage 4 Boss */
+    EN_WHITEQUEEN,  /* Stage 5 Boss */
+    EN_JUGGERNAUT,  /* Stage 6 Boss */
+    EN_MONOLITH,    /* Stage 7 Boss */
+    EN_MAGNETO,     /* Stage 8 Final Boss */
+    EN_TYPE_COUNT
+};
+
+/* Enemy animations (match ENEMY_STATES) */
+enum { EANIM_IDLE = 0, EANIM_WALK, EANIM_MELEE, EANIM_RANGED, EANIM_HURT, EANIM_DOWN, EANIM_GETUP, EANIM_COUNT };
+
+/* Effect pictures per stage: the six powers, then COMMON_FX in tools/convert_sprites.py */
+enum {
+    FX_OPTIC = 0, FX_COLOSSUS, FX_WOLV, FX_STORM, FX_NIGHT, FX_DAZZLER,
+    FX_FIREBALL, FX_LASER, FX_BOLT, FX_EXPLODE, FX_COUNT
+};
+
+/* What an effect object is */
+enum { FXK_POWER = 0, FXK_SHOT, FXK_SPARK, FXK_ORB, FXK_HEALTH, FXK_EXPLODE };
+
+/* Playfield vertical lane bounds (ground Y coordinate in 224px screen space: HUD is 0..31!) */
+#define LANE_Y_MIN  136
+#define LANE_Y_MAX  216
+
+#define MAX_PLAYERS  2
+#define MAX_ENEMIES  5
+#define MAX_FX       6
+
+/* Video memory slots for moving pictures (sizes in md/render.c, limits in tools/convert_sprites.py) */
+enum { SLOT_P1 = 0, SLOT_P2, SLOT_EN0, SLOT_FX0 = SLOT_EN0 + MAX_ENEMIES, SLOT_FX1, NUM_VRAM_SLOTS };
+
+/* Tables in spr_frames.bin, spr_pieces.bin. One entry of SprFrame per animation step. */
+typedef struct {
+    uint32_t tile_off;
+    uint16_t piece_off;
+    uint8_t  n_tiles;
+    uint8_t  n_pieces;
+    uint8_t  dur;           /* 1/60 s */
+    uint8_t  pad;
+} SprFrame;
+
+typedef struct {
+    int16_t  dx;
+    int16_t  dy;
+    uint8_t  size_bits;     /* hardware size; 0x10 / 0x20 = drawn mirrored / upside down */
+    uint8_t  tile_off;
+} SprPiece;
+
+typedef struct {
+    uint16_t start_fid;
+    uint8_t  n_frames;
+    uint8_t  hit;           /* the frame that strikes */
+} AnimDef;
+
+typedef struct {
+    uint8_t  active;
+    uint8_t  hero_id;
+    uint8_t  facing_left;
+    uint8_t  state;         /* HANIM_* */
+    int16_t  x;             /* World X (pixels) */
+    int16_t  y;             /* Ground Y (LANE_Y_MIN..LANE_Y_MAX) */
+    int16_t  z;             /* Height above ground (>= 0) */
+    int16_t  vz;            /* Vertical jump velocity (8.8 or px/frame*4) */
+    int16_t  vx;            /* Knockback / dash velocity */
+    int16_t  hp;
+    int16_t  max_hp;
+    uint8_t  lives;
+    uint8_t  powers;        /* Mutant Power orbs (starts with 3!) */
+    uint8_t  combo_step;    /* 0, 1, 2 for 3-hit arcade combo! */
+    uint8_t  anim_idx;
+    uint8_t  anim_timer;
+    uint8_t  state_timer;
+    uint8_t  invuln_timer;
+    uint8_t  hit_done;
+    uint8_t  atk_buf;       /* Buffered attack input for crisp combos */
+    uint32_t score;
+    uint16_t cur_fid;
+} Player;
+
+typedef struct {
+    uint8_t  active;
+    uint8_t  type;          /* EN_* */
+    uint8_t  is_boss;
+    uint8_t  role;          /* 0, 1 = the stage's soldiers, 2 = boss: picks the pictures */
+    uint8_t  hits;          /* blows taken in a row */
+    uint8_t  facing_left;
+    uint8_t  state;         /* EANIM_* */
+    int16_t  x;
+    int16_t  y;
+    int16_t  z;
+    int16_t  vz;
+    int16_t  vx;
+    int16_t  hp;
+    int16_t  max_hp;
+    uint8_t  anim_idx;
+    uint8_t  anim_timer;
+    uint8_t  ai_timer;
+    uint8_t  atk_cd;
+    uint8_t  hit_done;
+    uint8_t  flash_timer;
+    uint16_t cur_fid;
+} Enemy;
+
+typedef struct {
+    uint8_t  active;
+    uint8_t  kind;          /* FXK_* */
+    uint8_t  fx_id;         /* FX_* */
+    uint8_t  facing_left;
+    uint8_t  owner;         /* 0=P1, 1=P2, 2=Enemy */
+    uint8_t  timer;
+    uint8_t  anim_idx;
+    uint8_t  dmg;
+    int16_t  x;
+    int16_t  y;
+    int16_t  vx;
+    int16_t  vy;
+    int16_t  z;             /* height above the ground at y */
+    uint8_t  anim_timer;
+    uint16_t cur_fid;
+} FxObj;
+
+typedef struct {
+    uint8_t  mode;
+    uint8_t  stage;         /* 0..7 (Stages 1..8) */
+    uint8_t  wave;          /* counts up; the last one is the boss */
+    uint8_t  n_waves;
+    uint8_t  wave_out;      /* its enemies have appeared */
+    uint8_t  boss_spawned;
+    uint8_t  boss_defeated;
+    uint8_t  go_arrow_timer;
+    uint8_t  screen_shake;
+    uint8_t  flash_frames;
+    uint8_t  pause;
+    uint16_t mode_timer;
+    uint16_t stage_w_px;    /* Total scrollable stage width in pixels */
+    uint16_t stage_wA_tiles;
+    uint16_t stage_wB_tiles;
+    int16_t  cam_x;         /* Camera left X in world pixels */
+    int16_t  cam_lock_x;    /* Max camera X allowed until current wave is cleared! */
+    uint8_t  continue_sec;
+    uint8_t  sel_p1;        /* Character Select cursor P1 (0..5) */
+    uint8_t  sel_p2;        /* Character Select cursor P2 (0..5) */
+    uint8_t  sel_p1_locked;
+    uint8_t  sel_p2_joined;
+    uint8_t  sel_p2_locked;
+    uint16_t pad1, pad1_prev, pad1_trig;
+    uint16_t pad2, pad2_prev, pad2_trig;
+    uint32_t frame;
+    uint32_t hi_score;
+} GameState;
+
+extern GameState g_game;
+extern Player    g_players[MAX_PLAYERS];
+extern Enemy     g_enemies[MAX_ENEMIES];
+extern FxObj     g_fx[MAX_FX];
+
+void render_load_stage(uint8_t stage_idx);
+void render_prepare(void);          /* build the next picture in RAM (any time) */
+void render_commit(void);           /* send it (first thing in the vertical blank) */
+void render_title_screen(void);
+void render_title_update(void);
+void render_select_screen(void);
+void render_select_refresh(void);
+void render_stage_intro_screen(void);
+void render_ending_screen(void);
+void render_fade(int8_t dir);       /* 1 = to picture, -1 = to black; runs in render_commit */
+void render_fade_wait(void);
+void render_menu_idle(void);
+void render_slot_clear(int slot);   /* forget the picture of whoever used the slot before */
+void hud_text(int x, int y, const char *s);
+void render_text(int x, int y, const char *s);
+void render_num(int x, int y, uint32_t v, int digits);
+
+void combat_init_player(int p_idx, uint8_t hero_id, int16_t start_x, int16_t start_y);
+void combat_update_players(void);
+void combat_animate_players(void);
+void combat_update_fx(void);
+void combat_damage_enemy(int e_idx, int p_idx, int dmg, int knock_dir, int launch);
+void combat_damage_player(int p_idx, int dmg, int knock_dir, int launch);
+FxObj *spawn_fx(uint8_t kind, uint8_t fx_id, uint8_t owner, int16_t x, int16_t y, int16_t z,
+                int16_t vx, int16_t vy, uint8_t dmg, uint8_t timer, uint8_t left);
+void lane_clamp(int16_t x, int16_t *y);
+int  anim_step(const AnimDef *ad, uint8_t *idx, uint8_t *timer, int loop);
+
+void enemies_init_stage(uint8_t stage_idx);
+void enemies_update(void);
+
+#endif

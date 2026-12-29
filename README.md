@@ -1,0 +1,83 @@
+# Mutants for the Genesis
+
+An engine for the Sega Genesis / Mega Drive, with the tools that turn **your own copy** of the arcade files of Konami's *X-Men* (1992)
+into a playable beat 'em up on a plain 4 MB cartridge: no add-on, no extra chip.
+
+**No game files are included.** This repository holds only the engine and the tools. Graphics, stages, sound and music come from your own
+`xmen.zip` when you build. Please do not post built games here.
+
+This is an unofficial, non-commercial fan project. It is not made, approved or supported by Konami, Marvel or Sega. *X-Men* and its
+characters, *Genesis* and *Sega* belong to their owners and are named here only to say what the software reads and runs on.
+
+## What is in it
+
+Six heroes with their mutant powers, all eight stages at full length, eight bosses, one or two players (the second may join at any time),
+continues, title, hero select and ending, and the arcade's own songs.
+
+What the arcade has and this doesn't:
+
+- Two players instead of up to six, at most five enemies at a time, four kinds of soldier.
+- About 60 colours at once. The three enemy types of a stage share 15, so some look different; so does player 2.
+- Enemy behaviour, damage and where enemies appear were written for this version. They are not the arcade's rules.
+- About a fifth of the drum hits and a quarter of the sampled instrument notes are left out; samples play at 11 kHz.
+
+## Build
+
+You need:
+
+- `xmen.zip`, the set with the files `065-eba04.10d` and `065-eba05.10f`. Only this one has been tried
+- Python 3 with `numpy` and `Pillow`
+- `m68k-elf-gcc` on the PATH, or its folder in the environment variable `GCC_BIN`
+- a C compiler for your own computer (`gcc` or `clang`): it builds the small program that runs the arcade's sound code
+
+```
+python build.py path/to/xmen.zip
+```
+
+The game is written to `output/mutants.md`. It has been built on Windows only.
+
+## Play
+
+Tested in PicoDrive; a short look in BlastEm. **Never tried on a real console**, and the sound mix has only been measured, not judged by ear.
+
+| Button | Action |
+|---|---|
+| D-pad | Walk |
+| B | Attack: three blows in a row; in the air a kick |
+| C | Jump |
+| A | Mutant power: costs an orb, or health when none is left. On the title: pick the first stage |
+| Start | Start, pause, join as second player |
+
+One player: full speed nearly always. Two players: a few frames are lost, about 3 in 100 in the worst stage.
+
+## How it works
+
+- **Stages:** the camera only moves right, so every background tile needs a place in video memory only for the stretch where it can be seen.
+  The converter works out in advance when each tile comes and goes. That way a stage can use over 2,000 different tiles although
+  fewer than 1,000 fit at a time.
+- **Sprites:** animations follow the arcade's own scripts. Pictures are copied to video memory when they are needed.
+- **Colours:** the enemies of a stage share one palette made for exactly those three. The status bar has colours of its own, switched
+  while the picture is being drawn.
+- **Music:** `soundlog.c` runs the arcade's sound program and records what it tells its two sound chips. The synthesizer part goes to five
+  FM voices. Drums and sampled instruments are played by the Z80, which mixes four streams at 11 kHz.
+
+| | |
+|---|---|
+| `md/` | Genesis program: `main.c` loop and menus, `combat.c` players, `enemies.c`, `render.c` picture, `audio.c` songs and effects, `start.s` |
+| `tools/xmen_rom.py` | reads the arcade files |
+| `tools/convert_*.py` | stages, sprites, title, sound |
+| `tools/z80driver.py` | the Z80's program and its small assembler |
+
+## Tests
+
+Set `PICODRIVE` to your `picodrive_libretro` file. No window is opened.
+
+```
+python tools/check.py 0 2                     # a bot plays stage 1 with hero 2: time, lost frames (it refills its health)
+python tools/playthrough.py --search 1        # the whole game with every hero, controller only, no help
+python tools/playthrough.py --record run.mp4  # the same, as a video (needs ffmpeg)
+```
+
+## Licence
+
+The code is under the MIT licence (`LICENSE`). It does not cover anything the tools take from your arcade files. Credits: `THIRD_PARTY.md`.
