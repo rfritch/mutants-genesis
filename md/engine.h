@@ -50,7 +50,7 @@ enum {
 };
 
 /* Enemy animations (match ENEMY_STATES) */
-enum { EANIM_IDLE = 0, EANIM_WALK, EANIM_MELEE, EANIM_RANGED, EANIM_HURT, EANIM_DOWN, EANIM_GETUP, EANIM_COUNT };
+enum { EANIM_IDLE = 0, EANIM_WALK, EANIM_ATK1, EANIM_ATK2, EANIM_ATK3, EANIM_ATK4, EANIM_HURT, EANIM_DOWN, EANIM_GETUP, EANIM_COUNT };
 
 /* Effect pictures per stage: the six powers, then COMMON_FX in tools/convert_sprites.py */
 enum {
@@ -65,8 +65,9 @@ typedef struct {
     uint8_t  behind;        /* comes from the left */
     uint8_t  who;           /* 1 = when one plays, 2 = when two play */
     uint8_t  item;          /* 1 = drops health, 2 = drops mutant power */
-    uint8_t  strength;      /* as in the arcade */
+    uint8_t  strength;      /* as in the arcade: a soldier 3 for each time he goes down, a boss his whole bar */
     uint8_t  y;
+    uint8_t  aim;           /* how readily he shoots, of 256 */
 } Spawn;
 
 /* What an effect object is */
@@ -118,13 +119,15 @@ typedef struct {
     int16_t  vx;            /* Knockback / dash velocity */
     int16_t  hp;
     int16_t  max_hp;
+    uint8_t  guard;         /* what he still takes before he goes down */
     uint8_t  lives;
     uint8_t  powers;        /* Mutant Power orbs (starts with 3!) */
     uint8_t  combo_step;    /* 0, 1, 2 for 3-hit arcade combo! */
     uint8_t  anim_idx;
     uint8_t  anim_timer;
     uint8_t  state_timer;
-    uint8_t  invuln_timer;
+    uint8_t  invuln_timer;  /* blinks */
+    uint8_t  safe_timer;    /* the moment after a blow */
     uint8_t  hit_done;
     uint8_t  atk_buf;       /* Buffered attack input for crisp combos */
     uint32_t score;
@@ -138,7 +141,9 @@ typedef struct {
     uint8_t  role;          /* 0, 1 = which of the two characters of the cast: picks the pictures */
     uint8_t  item;          /* what he drops (see Spawn) */
     uint8_t  inside;        /* has come onto the screen: stays there, and can be hit */
-    uint8_t  hits;          /* blows taken in a row */
+    uint8_t  aim;           /* how readily he shoots, of 256 */
+    uint8_t  guard;         /* what he still takes before he goes down; only then the bar gets shorter */
+    uint8_t  full_guard;
     uint8_t  facing_left;
     uint8_t  state;         /* EANIM_* */
     int16_t  x;
@@ -151,9 +156,22 @@ typedef struct {
     uint8_t  anim_idx;
     uint8_t  anim_timer;
     uint8_t  ai_timer;
-    uint8_t  atk_cd;
     uint8_t  hit_done;
     uint8_t  flash_timer;
+    uint8_t  target;        /* which player he is after */
+    uint8_t  place;         /* his place round that player: 0-5 to the right, 6-11 to the left */
+    uint8_t  wait;          /* stands still so long (1/30 s) */
+    uint8_t  pose;          /* takes his guard when this is over */
+    uint8_t  hold;          /* keeps his direction so long */
+    uint8_t  look;          /* the colleague he looks at next */
+    uint8_t  angle;         /* where he walks */
+    uint8_t  blow;          /* BLOWS in enemies.c */
+    uint8_t  contacts;
+    uint8_t  chain, chain_n;
+    uint8_t  air;           /* Magneto floats */
+    uint8_t  fx, fy;        /* fractions of x and y */
+    int16_t  mx, my;        /* steps, 1/256 pixel */
+    int16_t  mark, mark_y;  /* where something is about to happen */
     uint16_t cur_fid;
 } Enemy;
 
@@ -165,7 +183,7 @@ typedef struct {
     uint8_t  owner;         /* 0=P1, 1=P2, 2=Enemy */
     uint8_t  timer;
     uint8_t  anim_idx;
-    uint8_t  dmg;
+    uint8_t  dmg, guard;    /* what it takes from the bar, and before that */
     int16_t  x;
     int16_t  y;
     int16_t  vx;
@@ -181,6 +199,7 @@ typedef struct {
     uint8_t  cast;          /* who shares the enemies' colours now: the stage's soldiers or a boss */
     uint8_t  wave;          /* fights that are over */
     uint8_t  wave_out;      /* a fight is on */
+    uint8_t  spawned;       /* gives everyone another place round the player */
     uint8_t  spawn_wait;    /* until the next one appears */
     uint16_t next;          /* who comes next, in SPAWNS */
     uint16_t last;
@@ -235,8 +254,8 @@ void combat_least_powers(int i);     /* at least one mutant power for each playe
 void combat_update_players(void);
 void combat_animate_players(void);
 void combat_update_fx(void);
-void combat_damage_enemy(int e_idx, int p_idx, int dmg, int knock_dir, int launch);
-void combat_damage_player(int p_idx, int dmg, int knock_dir, int launch);
+void combat_damage_enemy(int e_idx, int p_idx, uint8_t bar, uint8_t guard, int dir);
+void combat_damage_player(int p_idx, uint8_t bar, uint8_t guard, int dir);
 FxObj *spawn_fx(uint8_t kind, uint8_t fx_id, uint8_t owner, int16_t x, int16_t y, int16_t z,
                 int16_t vx, int16_t vy, uint8_t dmg, uint8_t timer, uint8_t left);
 void lane_clamp(int16_t x, int16_t *y);

@@ -1,6 +1,6 @@
 """Read who appears where from the arcade's own lists -> build/waves.json
 
-Each stage has a list at (0x2DADE)[stage]. An entry, 16 bytes: camera x that sets it off, rank, delay, x, y, z, a record,
+Each stage has a list at (0x2DADE)[stage]. An entry, 16 bytes: camera x that sets it off, rank, how readily he shoots (of 256), x, y, z, a record,
 flags. A record starts with the kind of character, its colour, ..., and has its strength at +8: for a soldier the number of
 times he must be knocked down, for a boss the length of the bar. Rank: bit 7 = boss or scenery; bit 4 = only at exactly this
 rank; else from this rank up. The rank grows with the number of players: 3 for one, 4 for two at the normal setting.
@@ -36,7 +36,7 @@ def entries(d, stage):
         rec = struct.unpack_from(">I", d, a + 10)[0]
         x = struct.unpack_from(">H", d, a)[0]
         if 0x2DA00 <= rec < 0x2E3E0 and x < 0x2000:
-            yield x, d[a + 2], struct.unpack_from(">3H", d, a + 4), rec
+            yield x, d[a + 2], d[a + 3], struct.unpack_from(">3H", d, a + 4), rec
             a += 16
         else:
             a += 2
@@ -46,7 +46,7 @@ def convert(rom):
     d, out = rom.rom68k, []
     for s in range(8):
         found = []
-        for x, rank, (ex, ey, _), rec in entries(d, s):
+        for x, rank, aim, (ex, ey, _), rec in entries(d, s):
             if rank == 0xFF:
                 rec += 4
             kind = d[rec]
@@ -62,7 +62,7 @@ def convert(rom):
             if here < 4 and here not in STAGE_SOLDIERS[s]:
                 here = 0        # as strong as the one he stands in for
             y = max(BACK, min(FRONT, FRONT - (ey - 0x80) * (FRONT - BACK) // 0x60))
-            found.append([x, here, 1 if ex < x + 160 else 0, who, item, d[rec + 8], y])
+            found.append([x, here, 1 if ex < x + 160 else 0, who, item, d[rec + 8], y, aim])
             if here >= 4 and s == 1:
                 break           # what follows is the other way through the factory
         if s == 2:              # its boss waits in a room of his own, which has its own coordinates

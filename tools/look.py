@@ -28,7 +28,7 @@ def bot(e, f, i=0):
     """Pads for a simple player: walk to the nearest living enemy and hit it."""
     px, py = e.get('p', 'x', i), e.get('p', 'y', i); best = None
     for k in range(5):
-        if e.get('e', 'active', k) and e.get('e', 'state', k) not in (5, 6):
+        if e.get('e', 'active', k) and e.get('e', 'state', k) not in (7, 8):
             dx, dy = e.get('e', 'x', k) - px, e.get('e', 'y', k) - py
             if best is None or abs(dx) + abs(dy) < abs(best[0]) + abs(best[1]): best = dx, dy
     if best is None: return 'RIGHT'
@@ -46,6 +46,6 @@ if __name__ == '__main__':
         e = start(s, hero); row = []
         for f in range(1500):
             if f % 300 == 150: row.append(e.pic())
-            e.run(1, bot(e, f)); e.set('p', 'hp', 100)
+            e.run(1, bot(e, f)); e.set('p', 'hp', 10)
         rows.append(np.hstack(row))
     Image.fromarray(np.vstack(rows)).save(out)

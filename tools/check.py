@@ -9,13 +9,13 @@ e = start(stage, hero, p2)
 vb = e.sym['vblank_count']; c0 = e.peek(e.sym['commit_late'], 2)
 v0, f0, f, lost, slow, waves, worst, pics, hurt = e.peek(vb, 4), e.get('g', 'frame'), 0, 0, 0, [], 0, [], 0
 stuck, last = 0, None
-while f < 14000 and e.get('g', 'mode') == 3:
+while f < 36000 and e.get('g', 'mode') == 3:
     p0, p1 = bot(e, f), bot(e, f, 1) if p2 is not None else ''
     if f % 900 == 899: p0 = 'A'
     e.run(1, p0, p1); f += 1
     for i in (0, 1):
         hp = e.get('p', 'hp', i)
-        if e.get('p', 'active', i) and hp < 60: hurt += 60; e.set('p', 'hp', hp + 60, i)
+        if e.get('p', 'active', i) and 0 < hp < 5: hurt += 5; e.set('p', 'hp', hp + 5, i)
     late = (e.peek(vb, 4) - v0) - (e.get('g', 'frame') - f0)
     if late > lost: slow += 1; lost = late
     w = e.get('g', 'wave')

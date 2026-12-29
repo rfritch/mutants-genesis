@@ -16,7 +16,7 @@ from emu import Emu
 NAMES = ['Cyclops', 'Colossus', 'Wolverine', 'Storm', 'Nightcrawler', 'Dazzler']
 TITLE, SELECT, INTRO, PLAY, CLEAR, OVER, ENDING = range(7)
 P_IDLE, P_WALK, P_JUMP, P_JKICK, P_ATK1, P_ATK2, P_ATK3, P_HURT, P_KNOCK, P_GETUP, P_POWER, P_VICTORY = range(12)
-E_IDLE, E_WALK, E_MELEE, E_RANGED, E_HURT, E_DOWN, E_GETUP = range(7)
+E_IDLE, E_WALK, E_ATK1, E_ATK2, E_ATK3, E_ATK4, E_HURT, E_DOWN, E_GETUP = range(9)
 SHOT, ORB, HEALTH = 1, 3, 4
 FPS = 60        # PicoDrive gives 735 sound samples a picture at 44100 Hz
 
@@ -51,7 +51,7 @@ class Bot:
         # mutant power: when surrounded, on the boss, or in need
         if self.cool: self.cool -= 1
         seen = [f for f in up if -10 < f[0] - cam < 330]
-        if not self.cool and g('powers') and (len(seen) >= 3 or any(f[3] for f in seen) or (seen and hp < 40)):
+        if not self.cool and g('powers') and (len(seen) >= 3 or any(f[3] for f in seen) or (seen and hp < 4)):
             self.cool = 150
             return self.tap('A')
 
@@ -65,7 +65,7 @@ class Bot:
                 if t < 26: return {'DOWN' if (y >= sy and y < 208) or y < 144 else 'UP'}
 
         # things to pick up, when nobody is close
-        items = [(sx, sy) for k, sx, sy, _ in fx if ((k == HEALTH and hp < g('max_hp') - 20) or k == ORB) and cam + 20 <= sx <= cam + 300]
+        items = [(sx, sy) for k, sx, sy, _ in fx if ((k == HEALTH and hp < g('max_hp')) or k == ORB) and cam + 20 <= sx <= cam + 300]
         if items and not near:
             sx, sy = min(items, key=lambda q: abs(q[0] - x))
             out = set()
@@ -141,7 +141,7 @@ class Recorder:
         self.dir.cleanup()
 
 
-def play(hero, seed, record=None, talk=False, limit=72000):
+def play(hero, seed, record=None, talk=False, limit=150000):
     e = Emu(); bot = Bot(e, hero, seed); rec = Recorder(record) if record else None
     out = dict(hero=hero, seed=seed, deaths=0, continues=0, damage=0, done=False)
     mode, t, hp, lives = None, 0, 0, 0

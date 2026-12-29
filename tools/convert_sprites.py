@@ -27,27 +27,28 @@ HERO_ANIMS = [
     ("ATK1", [(7, 0)]), ("ATK2", [(7, 1)]), ("ATK3", [(7, 3)]), ("HURT", [(4, 0)]),
     ("KNOCKDOWN", [(4, 3)]), ("GETUP", [(4, 9)]), ("POWER", [(6, 0)]), ("VICTORY", [(0, 8)]),
 ]
-ENEMY_STATES = ["IDLE", "WALK", "MELEE", "RANGED", "HURT", "DOWN", "GETUP"]
+ENEMY_STATES = ["IDLE", "WALK", "ATK1", "ATK2", "ATK3", "ATK4", "HURT", "DOWN", "GETUP"]
 
 
-def _e(melee, ranged, hurt=(4, 0), down=((4, 3),), getup=(1, 1)):
-    return [[(1, 0)], [(2, 0)], [melee], [ranged], [hurt], list(down), [getup]]
+def _e(*attacks, hurt=(4, 0), down=((4, 3),), getup=(1, 1)):
+    """Up to four attacks; md/enemies.c knows what each of them does."""
+    return [[(1, 0)], [(2, 0)]] + [[a] for a in (attacks + attacks[:1] * 4)[:4]] + [[hurt], list(down), [getup]]
 
 
 # name, entity, scripts per state
 ENEMY_DEFS = [
-    ("SENTINEL",   18, _e((7, 0), (7, 2))),
-    ("HEAVY",      19, _e((7, 0), (7, 1), down=((4, 6),))),
-    ("ALLIGATOR",  21, _e((7, 0), (7, 1), hurt=(3, 0), down=((5, 0),))),
-    ("HOVER",      25, _e((7, 1), (5, 0), hurt=(4, 3), down=((4, 4),), getup=(1, 0))),
-    ("PYRO",       36, _e((7, 2), (7, 0))),
+    ("SENTINEL",   18, _e((7, 0), (7, 1), (7, 2), (7, 3))),
+    ("HEAVY",      19, _e((7, 0), (7, 1), (1, 1), down=((4, 6),))),
+    ("ALLIGATOR",  21, _e((7, 1), (7, 0), hurt=(3, 0), down=((5, 0),))),
+    ("HOVER",      25, _e((7, 0), (7, 1), hurt=(4, 3), down=((4, 4),), getup=(1, 0))),
+    ("PYRO",       36, _e((7, 0), (7, 1), (7, 2), (3, 1))),
     ("BLOB",       37, _e((7, 0), (7, 1))),
-    ("WENDIGO",    38, _e((7, 0), (7, 1))),
+    ("WENDIGO",    38, _e((7, 1), (7, 2), (7, 0))),
     ("NIMROD",     39, _e((7, 0), (7, 1))),
     ("WHITEQUEEN", 44, _e((7, 0), (7, 1), down=((4, 3), (0, 0)))),
     ("JUGGERNAUT", 41, _e((7, 0), (7, 1))),
-    ("MONOLITH",   43, _e((7, 1), (7, 0))),
-    ("MAGNETO",    46, _e((7, 3), (7, 4))),
+    ("MONOLITH",   43, _e((7, 1), (7, 2), (7, 4))),
+    ("MAGNETO",    46, _e((7, 0), (7, 1), (7, 4), (3, 5))),
 ]
 # Who shares the enemies' palette line. The arcade numbers its colours: a spawn record says which one a character wears,
 # and every stage loads its own block for 7-10 and 21-31, the common ones being at 0x83CF8 (0-6) and 0x83DDA (11-15).
@@ -273,13 +274,15 @@ def convert_all_sprites(rom):
             if all(ptr[i] == ptr[i % per] for i in range(len(ptr))):
                 fr = fr[:per]
                 break
+        if " ATK" in name and not hero and len({f[1] for f in fr}) > 5:     # many short pictures: every other one
+            fr = [(fr[i][0] + (fr[i + 1][0] if i + 1 < len(fr) else 0), *fr[i][1:]) for i in range(0, len(fr), 2)]
         if name.endswith("DOWN"):  # stop lying on the ground: some scripts go on and stand up
             hgt = [np.ptp(np.nonzero(picture(p, c, hero)[0].any(1))[0]) for _, p, c in fr]
             fr = fr[:next(i for i, v in enumerate(hgt) if v <= min(hgt) * 1.15) + 1]
         start, reach = len(pk.frames), []
         for d, p, c in fr:
             buf, cx, cy = picture(p, c, hero)
-            if pk.add(buf if remap is None else remap[buf], cx, cy, limit, max(mind, d * 3 // 2), mirror) is None:
+            if pk.add(buf if remap is None else remap[buf], cx, cy, limit, max(mind, d * 3 // 2 if hero else d * 2), mirror) is None:
                 dropped.add(f"{name} ({np.count_nonzero(buf)} pixels)")
                 continue
             xs = np.nonzero(buf)[1]
@@ -343,7 +346,7 @@ def convert_all_sprites(rom):
             rm[1:15] = g[who == k] + 1
             remap.append(rm)
         boss = chars[0] >= 4
-        row = [[anim(ENEMY_DEFS[t][1], sc, remap[j], MAX_BOSS if boss else MAX_SOLDIER, False, f"{ENEMY_DEFS[t][0]} {st}", 5)
+        row = [[anim(ENEMY_DEFS[t][1], sc, remap[j], MAX_BOSS if boss else MAX_SOLDIER, False, f"{ENEMY_DEFS[t][0]} {st}", 4)
                 for st, sc in zip(ENEMY_STATES, ENEMY_DEFS[t][2])] for j, t in enumerate(chars)]
         efx = [anim(e, [(0, 0)], remap[-1] if n == "EXPLODE" else remap[-2], lim, False, n, 3, pick)
                for n, e, pick, lim in COMMON_FX]

@@ -14,8 +14,9 @@ characters, *Genesis* and *Sega* belong to their owners and are named here only 
 Six heroes with their mutant powers, all eight stages at full length, eight bosses in the arcade's order, one or two players (the second may join at any time),
 continues, title, hero select and ending, and the arcade's own songs.
 
-Read from the arcade's program rather than made up: the colour every character wears, who comes when and how many, the strength of
-soldiers and bosses, what a mutant power costs, and what can be picked up. With one player nothing can: the arcade only sends the few soldiers
+Read from the arcade's program rather than made up: the colour every character wears, who comes when and how many, how soldiers
+and bosses move, choose and time their attacks, what every blow takes and when somebody goes down, what a mutant power costs, and what can be
+picked up. With one player nothing can: the arcade only sends the few soldiers
 who carry health or a power when two or more play.
 
 What the arcade has and this doesn't:
@@ -24,7 +25,11 @@ What the arcade has and this doesn't:
 - About 60 colours at once. A boss has 13 to himself, the two kinds of soldier in a stage share 13, and so does player 2 with them.
 - Gun turrets, wasps, plants, slime, bats, fish and the two bosses halfway through stages 3 and 4. Where the arcade sends a third kind of
   soldier, one of the stage's two takes his place.
-- How enemies move and fight, how much a blow takes, and the score were written for this version. They are not the arcade's rules.
+- Enemies follow the arcade's rules, not its every step. In a one-minute duel (`tools/arcade.py`) most kinds knock a hero down about as
+  often as in the arcade. Nimrod and the big Sentinel strike more often here, and Magneto stays closer.
+- Some attacks are simplified: flames, Monolith's magic and what the big Sentinel leaves behind are drawn with the common explosion, and
+  bosses walk in instead of making their entrances.
+- The heroes' own speed, reach and timing, and the score, were written for this version.
 - About a fifth of the drum hits and a quarter of the sampled instrument notes are left out; samples play at 11 kHz.
 
 ## Build
@@ -51,10 +56,10 @@ Tested in PicoDrive; a short look in BlastEm. **Never tried on a real console**,
 | D-pad | Walk |
 | B | Attack: three blows in a row; in the air a kick |
 | C | Jump |
-| A | Mutant power: costs one of the blue balls, or three tenths of the health bar when none is left. On the title: pick the first stage |
+| A | Mutant power: costs one of the blue balls, or 3 of the 10 points of health when none is left. On the title: pick the first stage |
 | Start | Start, pause, join as second player |
 
-One player: full speed nearly always. Two players: a few frames are lost, about 3 in 100 in the worst stage.
+One player: full speed nearly always. Two players: a few frames are lost, fewer than 1 in 100.
 
 ## How it works
 
@@ -64,6 +69,9 @@ One player: full speed nearly always. Two players: a few frames are lost, about 
 - **Sprites:** animations follow the arcade's own scripts. Pictures are copied to video memory when they are needed.
 - **Enemies:** `convert_waves.py` reads the arcade's lists of who appears where, for one and for two players, and fits the distances to the
   length of the stages here.
+- **Fighting:** the arcade counts twice. A blow first wears down a guard; only when that is gone its owner falls, and only then the health
+  bar gets shorter. `enemies.c` has a table of all attacks with their moment of contact, length, reach and damage, measured with
+  `arcade68k.c`, a small 68000 interpreter that runs the arcade's own program.
 - **Colours:** the two kinds of soldier of a stage share one palette. A boss fights alone, so the palette is swapped for his own. Where two
   stages have the same soldiers in different colours, the pictures are stored once and arranged so that both sets of colours fit. The status bar has colours of its own, switched
   while the picture is being drawn.
@@ -87,6 +95,7 @@ Set `PICODRIVE` to your `picodrive_libretro` file. No window is opened.
 python tools/check.py 0 2                     # a bot plays stage 1 with hero 2: time, lost frames (it refills its health)
 python tools/playthrough.py --search 1        # the whole game with every hero, controller only, no help
 python tools/playthrough.py --record run.mp4  # the same, as a video (needs ffmpeg)
+python tools/arcade.py                        # the same duels in the arcade's program and here, side by side
 ```
 
 ## Licence

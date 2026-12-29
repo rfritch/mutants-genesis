@@ -5,16 +5,28 @@
 #include "engine.h"
 #include "layout.h"
 
-typedef struct { int8_t speed_x, speed_y, reach; uint8_t dmg, pwr_dmg; int16_t max_hp; } HeroStats;
+typedef struct { int8_t speed_x, speed_y, reach; } HeroStats;
 
 static const HeroStats HERO_STATS[HERO_COUNT] = {
-    /* Cyclops      */ { 2, 2, 56, 16, 60, 120 },
-    /* Colossus     */ { 2, 1, 62, 22, 72, 150 },
-    /* Wolverine    */ { 3, 2, 56, 18, 64, 125 },
-    /* Storm        */ { 2, 2, 60, 16, 68, 115 },
-    /* Nightcrawler */ { 3, 2, 56, 17, 66, 115 },
-    /* Dazzler      */ { 2, 2, 56, 16, 64, 115 },
+    /* Cyclops      */ { 2, 2, 56 },
+    /* Colossus     */ { 2, 1, 62 },
+    /* Wolverine    */ { 3, 2, 56 },
+    /* Storm        */ { 2, 2, 60 },
+    /* Nightcrawler */ { 3, 2, 56 },
+    /* Dazzler      */ { 2, 2, 56 },
 };
+
+/* The arcade's way of counting: a blow takes something from the guard, and only when that is used up its owner goes down and
+ * the blow shortens his bar. Heroes: bar 10, guard 3, all six alike. Against a boss the heroes' blows are worth more,
+ * depending on the stage and on how many play. Each pair: bar, guard. Row 8 is the White Queen. */
+#define HERO_BAR 10
+#define HERO_GUARD 3
+static const uint8_t BOSS_BLOW[9][2][2] = {
+    { { 24, 16 }, { 20, 16 } }, { { 32, 16 }, { 26, 16 } }, { { 22, 16 }, { 22, 16 } }, { { 22, 16 }, { 22, 16 } }, { { 20, 16 }, { 20, 16 } },
+    { { 28, 16 }, { 28, 16 } }, { { 28, 16 }, { 28, 16 } }, { { 16, 16 }, { 14, 16 } }, { { 28, 16 }, { 28, 16 } },
+};
+static const uint8_t BOSS_POWER[9][2] = { { 18, 18 }, { 26, 22 }, { 20, 20 }, { 20, 20 }, { 15, 15 }, { 22, 22 }, { 28, 28 }, { 9, 9 }, { 32, 32 } };
+static int boss_row(const Enemy *e) { return (e->type == EN_WHITEQUEEN && g_game.stage == 4) ? 8 : g_game.stage; }
 
 /* ---- animation, shared with the enemies. Returns 1 when a one-time animation has played to its end. */
 int anim_step(const AnimDef *ad, uint8_t *idx, uint8_t *timer, int loop) {
@@ -75,7 +87,7 @@ FxObj *spawn_fx(uint8_t kind, uint8_t fx_id, uint8_t owner, int16_t x, int16_t y
     const AnimDef *ad = &FX_ANIM_TABLE[g_game.cast][fx_id];
     f->active = 1; f->kind = kind; f->fx_id = fx_id; f->owner = owner; f->facing_left = left;
     f->x = x; f->y = y; f->z = z; f->vx = vx; f->vy = vy;
-    f->dmg = dmg; f->timer = timer; f->anim_idx = 0;
+    f->dmg = dmg; f->guard = 128; f->timer = timer; f->anim_idx = 0;
     f->cur_fid = ad->start_fid;
     f->anim_timer = ((const SprFrame *)SPR_FRAMES_ADDR)[ad->start_fid].dur;
     return f;
@@ -115,7 +127,9 @@ void combat_init_player(int p_idx, uint8_t hero_id, int16_t start_x, int16_t sta
     p->hero_id = hero_id;
     p->facing_left = 0;
     p->x = start_x; p->y = start_y; p->z = 0; p->vz = 0; p->vx = 0;
-    p->hp = p->max_hp = HERO_STATS[hero_id].max_hp;
+    p->hp = p->max_hp = HERO_BAR;
+    p->guard = HERO_GUARD;
+    p->safe_timer = 0;
     p->lives = 3;
     p->powers = 0;
     p->combo_step = 0;
@@ -145,77 +159,67 @@ static uint8_t blow_sfx(int p_idx) {
 
 static int is_woman(const Player *p) { return p->hero_id == HERO_STORM || p->hero_id == HERO_DAZZLER; }
 
-void combat_damage_enemy(int e_idx, int p_idx, int dmg, int knock_dir, int launch) {
+void combat_damage_enemy(int e_idx, int p_idx, uint8_t bar, uint8_t guard, int dir) {
     Enemy *e = &g_enemies[e_idx];
     if (!e->active || !e->inside || e->state == EANIM_DOWN || e->state == EANIM_GETUP) return;
 
-    e->hp -= dmg;
     e->flash_timer = 7;
-    e->facing_left = (knock_dir > 0);
-    spark(e->x - knock_dir * 10, e->y + 1, 46 + (g_game.frame & 7));
+    e->facing_left = (dir > 0);
+    spark(e->x - dir * 10, e->y + 1, 46 + (g_game.frame & 7));
     add_score(p_idx, e->is_boss ? 50 : 100);
-
+    if (guard < e->guard) {
+        e->guard -= guard;
+        if (!e->air) { enemy_state(e, EANIM_HURT); e->vx = (int16_t)(dir * 2); }
+        sfx_play(blow_sfx(p_idx), 3);
+        return;
+    }
+    /* down he goes */
+    e->guard = e->full_guard;
+    e->hp -= bar;
+    enemy_state(e, EANIM_DOWN);
+    e->air = 0;
+    e->vz = 16;
+    e->vx = (int16_t)(dir * 4);                 /* halves of a pixel while he is in the air */
     if (e->hp <= 0) {
         e->hp = 0;
-        enemy_state(e, EANIM_DOWN);
-        e->vz = 16;
-        e->vx = (int16_t)(knock_dir * 6);
         g_game.screen_shake = e->is_boss ? 24 : 6;
         sfx_play(e->is_boss ? SFX_VOX_KO : blow_sfx(p_idx), e->is_boss ? 9 : 4);
         add_score(p_idx, e->is_boss ? 5000 : 500);
         if (e->item) spawn_fx(e->item == 1 ? FXK_HEALTH : FXK_ORB, FX_EXPLODE, 2, e->x, e->y, 0, 0, 0, 0, 224, 0);
-        return;
-    }
-    e->hits++;
-    if (e->is_boss) {
-        /* a boss keeps going through single blows, and falls after enough of them */
-        if (launch) e->hits++;
-        if (e->hits >= 9) { e->hits = 0; launch = 1; }
-        else {
-            sfx_play(blow_sfx(p_idx), 3);
-            if (e->state != EANIM_MELEE && e->state != EANIM_RANGED) { enemy_state(e, EANIM_HURT); e->vx = (int16_t)(knock_dir * 2); }
-            return;
-        }
-    }
-    if (launch) {
-        e->hits = 0;
-        enemy_state(e, EANIM_DOWN);
-        e->vz = 16;
-        e->vx = (int16_t)(knock_dir * 6);
-        sfx_play(e->is_boss ? SFX_BOSS_HURT : blow_sfx(p_idx), e->is_boss ? 5 : 4);
-    } else {
-        enemy_state(e, EANIM_HURT);
-        e->vx = (int16_t)(knock_dir * 2);
-        sfx_play(blow_sfx(p_idx), 3);
-    }
+    } else sfx_play(e->is_boss ? SFX_BOSS_HURT : blow_sfx(p_idx), e->is_boss ? 5 : 4);
 }
 
-void combat_damage_player(int p_idx, int dmg, int knock_dir, int launch) {
+void combat_damage_player(int p_idx, uint8_t bar, uint8_t guard, int dir) {
     Player *p = &g_players[p_idx];
-    if (!p->active || p->invuln_timer || p->state == HANIM_POWER || p->state == HANIM_KNOCKDOWN ||
+    if (!p->active || p->invuln_timer || p->safe_timer || p->state == HANIM_POWER || p->state == HANIM_KNOCKDOWN ||
         p->state == HANIM_GETUP || p->state == HANIM_VICTORY) return;
 
-    p->hp -= dmg;
-    p->facing_left = (knock_dir > 0);
+    int front = p->facing_left == (dir > 0);
+    p->facing_left = (dir > 0);
     p->atk_buf = 0;
     spark(p->x, p->y + 1, 48);
-    if (p->hp <= 0 || launch || p->z > 0) {
+    if (guard >= p->guard || p->z > 0) {        /* in the air anything brings him down */
+        p->guard = HERO_GUARD;
+        p->hp -= bar;
         if (p->hp < 0) p->hp = 0;
         player_set_state(p, HANIM_KNOCKDOWN);
-        p->vz = 16;
-        p->vx = (int16_t)(knock_dir * 5);
+        p->vz = front ? 19 : 12;                /* thrown 100 pixels back; hit from behind, not so far */
+        p->vx = (int16_t)(dir * 5);             /* halves of a pixel while he is in the air */
         g_game.screen_shake = 6;
         if (p->hp) sfx_play(is_woman(p) ? SFX_HURT_F : SFX_HURT_M, 5);
         else       sfx_play(is_woman(p) ? SFX_DIE_F : SFX_DIE_M, 7);
     } else {
+        p->guard -= guard;
         player_set_state(p, HANIM_HURT);
-        p->invuln_timer = 24;
-        p->vx = (int16_t)(knock_dir * 2);
+        p->safe_timer = 15;
+        p->vx = (int16_t)(dir * 2);
         sfx_play(SFX_HIT, 4);
     }
 }
 
-static int check_melee_hit(int p_idx, int reach, int dmg, int launch) {
+/* What a hero's blow is worth to a soldier: the first two of a combo 1 of the guard, the last ends it and takes 3 of the bar;
+ * a kick from the air ends it too, but takes only 1 */
+static int check_melee_hit(int p_idx, int reach, uint8_t bar, uint8_t guard) {
     Player *p = &g_players[p_idx];
     int dir = p->facing_left ? -1 : 1, hit = 0;
     for (int i = 0; i < MAX_ENEMIES; i++) {
@@ -224,7 +228,8 @@ static int check_melee_hit(int p_idx, int reach, int dmg, int launch) {
         int16_t dx = (e->x - p->x) * dir, dy = e->y - p->y;
         if (dy < 0) dy = -dy;
         if (dx >= -14 && dx <= reach + (e->is_boss ? 10 : 0) && dy <= 18) {
-            combat_damage_enemy(i, p_idx, dmg, dir, launch);
+            const uint8_t *b = BOSS_BLOW[boss_row(e)][players_in() > 1];
+            combat_damage_enemy(i, p_idx, e->is_boss ? b[0] : bar, e->is_boss ? b[1] : guard, dir);
             hit = 1;
         }
     }
@@ -235,7 +240,7 @@ static int check_melee_hit(int p_idx, int reach, int dmg, int launch) {
 static int power_start(int i) {
     Player *p = &g_players[i];
     if (p->powers) p->powers--;
-    else if (p->hp * 10 >= p->max_hp * 4) p->hp -= p->max_hp * 3 / 10;
+    else if (p->hp >= 4) p->hp -= 3;
     else return 0;
     player_set_state(p, HANIM_POWER);
     p->vz = 0; p->vx = 0;
@@ -246,7 +251,7 @@ static int power_start(int i) {
 static void power_release(int i) {
     Player *p = &g_players[i];
     int dir = p->facing_left ? -1 : 1;
-    uint8_t dmg = HERO_STATS[p->hero_id].pwr_dmg, o = (uint8_t)i, l = p->facing_left;
+    uint8_t dmg = 0, o = (uint8_t)i, l = p->facing_left;
     g_game.screen_shake = 16;
     g_game.flash_frames = 7;
     sfx_play((uint8_t)(SFX_POWER + p->hero_id), 9);
@@ -274,7 +279,8 @@ static void power_release(int i) {
     for (int k = 0; k < MAX_ENEMIES; k++) {
         Enemy *e = &g_enemies[k];
         int16_t sx = e->x - g_game.cam_x;
-        if (e->active && sx >= -16 && sx <= 336) combat_damage_enemy(k, i, dmg, (e->x >= p->x) ? 1 : -1, 1);
+        if (e->active && sx >= -16 && sx <= 336) 
+            combat_damage_enemy(k, i, e->is_boss ? BOSS_POWER[boss_row(e)][players_in() > 1] : 255, 255, (e->x >= p->x) ? 1 : -1);
     }
 }
 
@@ -308,15 +314,18 @@ static void player_update(int i) {
     const AnimDef *ad = &HERO_ANIM_TABLE[p->hero_id][p->state];
 
     if (p->invuln_timer) p->invuln_timer--;
-    if (p->vx) {
+    if (p->safe_timer) p->safe_timer--;
+    int thrown = p->state == HANIM_KNOCKDOWN && (p->z > 0 || p->vz > 0);
+    if (thrown) p->x += (p->vx + (int)(g_game.frame & 1)) >> 1;
+    else if (p->vx) {
         p->x += p->vx;
         if ((g_game.frame & 1) || p->z == 0) p->vx += (p->vx > 0) ? -1 : 1;
     }
     int landed = 0;
     if (p->state != HANIM_POWER && (p->z > 0 || p->vz)) {
         p->z += p->vz >> 2;
-        p->vz -= 2;
-        if (p->z <= 0) { p->z = 0; p->vz = 0; landed = 1; if (p->state == HANIM_KNOCKDOWN) sfx_play(SFX_FALL, 3); }
+        p->vz -= thrown ? 1 : 2;
+        if (p->z <= 0) { p->z = 0; p->vz = 0; landed = 1; if (thrown) { p->vx = 0; sfx_play(SFX_FALL, 3); } }
     }
     int loop = (p->state == HANIM_IDLE || p->state == HANIM_WALK || (p->state == HANIM_POWER && p->hero_id == HERO_WOLVERINE));
     int ended = anim_step(ad, &p->anim_idx, &p->anim_timer, loop);
@@ -336,7 +345,7 @@ static void player_update(int i) {
             }
             break;
         case HANIM_GETUP:
-            if (ended) { player_set_state(p, HANIM_IDLE); if (p->invuln_timer < 60) p->invuln_timer = 60; }
+            if (ended) { player_set_state(p, HANIM_IDLE); if (p->invuln_timer < 16) p->invuln_timer = 16; }
             break;
         case HANIM_HURT:
             if (ended) player_set_state(p, HANIM_IDLE);
@@ -355,7 +364,7 @@ static void player_update(int i) {
             if ((trig & BTN_A) && power_start(i)) break;
             if (!p->hit_done && p->anim_idx >= ad->hit) {
                 p->hit_done = 1;
-                check_melee_hit(i, st->reach, st->dmg + step * 4, step == 2);
+                check_melee_hit(i, st->reach, step == 2 ? 3 : 1, step == 2 ? 8 : 1);
             }
             if (ended) {
                 if (p->atk_buf && step < 2) {
@@ -376,7 +385,7 @@ static void player_update(int i) {
             if (pad & BTN_DOWN)  p->y += 1;
             if ((trig & BTN_A) && power_start(i)) { p->z = 0; break; }
             if (p->state == HANIM_JUMP && (trig & BTN_B)) { player_set_state(p, HANIM_JUMPKICK); sfx_play(HERO_SWING_SFX[p->hero_id][3], 2); }
-            if (p->state == HANIM_JUMPKICK && !p->hit_done) p->hit_done = (uint8_t)check_melee_hit(i, st->reach, st->dmg + 6, 1);
+            if (p->state == HANIM_JUMPKICK && !p->hit_done) p->hit_done = (uint8_t)check_melee_hit(i, st->reach, 1, 8);
             if (landed) player_set_state(p, HANIM_IDLE);
             break;
         default: {
@@ -442,7 +451,7 @@ void combat_update_fx(void) {
                 if (dx < 0) dx = -dx;
                 if (dy < 0) dy = -dy;
                 if (dx < 18 && dy < 12) {
-                    combat_damage_player(p, f->dmg, (f->vx >= 0) ? 1 : -1, f->fx_id == FX_FIREBALL);
+                    combat_damage_player(p, f->dmg, f->guard, (f->vx >= 0) ? 1 : -1);
                     f->active = 0;
                     break;
                 }
