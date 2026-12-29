@@ -193,7 +193,7 @@ static void slot_want(int s, uint16_t fid, uint8_t remap) {
     uint32_t src = SPR_TILES_ADDR + fr->tile_off;
     if (remap < 6) {
         uint8_t *buf = (s == SLOT_FX0) ? fx_buf : p2_buf;
-        const uint8_t *lut = (const uint8_t *)(P2_LUTS_ADDR + ((uint32_t)g_game.stage * 6 + remap) * 256);
+        const uint8_t *lut = (const uint8_t *)(P2_LUTS_ADDR + ((uint32_t)g_game.cast * 6 + remap) * 256);
         if (sl->job_off != fr->tile_off) { sl->job_off = fr->tile_off; sl->job_done = 0; }
         if (sl->job_done < bytes) {
             uint16_t n = bytes - sl->job_done;
@@ -345,8 +345,11 @@ static const char * const STAGE_NAMES[8] = {
     "CITY UNDER ATTACK", "SENTINEL FACTORY", "ISLAND M", "THE CAVERN", "THE SAVAGE COAST", "THE TEMPLE",
     "ASTEROID M", "MAGNETO'S LAIR"
 };
-static const char * const BOSS_NAMES[8] = {
+static const char * const BOSS_NAMES[8] = {      /* EN_PYRO and up */
     "PYRO", "THE BLOB", "WENDIGO", "NIMROD", "WHITE QUEEN", "JUGGERNAUT", "MONOLITH", "MAGNETO"
+};
+static const uint8_t STAGE_BOSS[8] = {
+    EN_PYRO, EN_BLOB, EN_WENDIGO, EN_NIMROD, EN_JUGGERNAUT, EN_MONOLITH, EN_MAGNETO, EN_MAGNETO
 };
 static uint8_t hud_hero[2];
 static uint8_t portrait_buf[512] __attribute__((aligned(4)));
@@ -362,7 +365,7 @@ static void hud_player(int i, int x) {
     if (hud_hero[i] != p->hero_id) {
         uint32_t src = PORTRAITS32_ADDR + (uint32_t)p->hero_id * 512;
         if (!own) {
-            remap_bytes((const uint8_t *)src, portrait_buf, (const uint8_t *)(P2_LUTS_ADDR + ((uint32_t)g_game.stage * 6 + p->hero_id) * 256), 512);
+            remap_bytes((const uint8_t *)src, portrait_buf, (const uint8_t *)(P2_LUTS_ADDR + ((uint32_t)g_game.cast * 6 + p->hero_id) * 256), 512);
             src = (uint32_t)portrait_buf;
         }
         dma_put(src, (uint16_t)((i ? TILE_P2_PORTRAIT : TILE_P1_PORTRAIT) * 32), 256, 2, 0);
@@ -405,7 +408,7 @@ static void render_hud(void) {
     if (g_game.pause)                        render_text(13, 1, "    PAUSE     ");
     else if (g_game.mode == MODE_STAGE_CLEAR) render_text(13, 1, " STAGE CLEAR! ");
     else if (boss) {
-        const char *n = BOSS_NAMES[g_game.stage];
+        const char *n = BOSS_NAMES[boss->type - EN_PYRO];
         int len = 0; while (n[len]) len++;
         for (int k = 0; k < len; k++) line[(14 - len) / 2 + k] = n[k];
         render_text(13, 1, line);
@@ -421,6 +424,19 @@ static void render_hud(void) {
 }
 
 /* ------------------------------------------------------------------ the game */
+static uint8_t cast_new;
+static uint32_t static_fx(void) { return STATIC_FX_ADDR + (uint32_t)CAST_GROUP[g_game.cast] * 43 * 32; }
+
+void render_cast(uint8_t cast) {
+    g_game.cast = cast;
+    cast_new = 1;
+    set_line(3, CAST_PAL3_MD[cast]);
+    /* whatever is converted to these colours has to be converted again; until then the old picture stays */
+    slots[SLOT_P2].tile_off = slots[SLOT_P2].job_off = 0xFFFFFFFFUL;
+    render_slot_clear(SLOT_FX0); render_slot_clear(SLOT_FX1);
+    hud_hero[1] = 255;
+}
+
 void render_load_stage(uint8_t s) {
     const uint8_t *blob = (const uint8_t *)STAGE_ADDRS[s];
     const uint16_t *h = (const uint16_t *)(blob + 64);
@@ -451,15 +467,17 @@ void render_load_stage(uint8_t s) {
     }
     vdp_reg(15, 2);
 
-    uint32_t fx = STATIC_FX_ADDR + (uint32_t)s * 40 * 32;
+    g_game.cast = (s == 7) ? (uint8_t)(3 + EN_MAGNETO) : STAGE_CAST[s];
+    cast_new = 0;
+    uint32_t fx = static_fx();
     vdp_dma_vram(fx, TILE_SPARKS * 32, 27 * 16);
-    vdp_dma_vram(fx + 27 * 32, TILE_ORB * 32, 9 * 16);
-    vdp_dma_vram(fx + 36 * 32, TILE_KIT * 32, 4 * 16);
+    vdp_dma_vram(fx + 27 * 32, TILE_PILL * 32, 12 * 16);
+    vdp_dma_vram(fx + 39 * 32, TILE_DOME * 32, 4 * 16);
 
     set_line(0, (const uint16_t *)blob);
     set_line(1, (const uint16_t *)(blob + 32));
     set_line(2, HERO_PALS_MD[g_players[0].hero_id]);
-    set_line(3, STAGE_PAL3_MD[s]);
+    set_line(3, CAST_PAL3_MD[g_game.cast]);
     scr_plane = VRAM_WINDOW;
     scr_fill(hud_tile(64));
     hud_hero[0] = hud_hero[1] = 255;
@@ -476,6 +494,13 @@ void render_prepare(void) {
     if (g_game.flash_frames) { flash = g_game.flash_frames; g_game.flash_frames = 0; }
     colours_update();
     stage_stream();
+    if (cast_new) {
+        uint32_t fx = static_fx();
+        dma_put(fx, TILE_SPARKS * 32, 27 * 16, 2, 0);
+        dma_put(fx + 27 * 32, TILE_PILL * 32, 12 * 16, 2, 0);
+        dma_put(fx + 39 * 32, TILE_DOME * 32, 4 * 16, 2, 0);
+        cast_new = 0;
+    }
     if ((g_game.frame & 3) == 0) render_hud();
     scr_send();
 
@@ -522,7 +547,7 @@ void render_prepare(void) {
     }
 
     sat_count = 0;
-    const AnimDef *fxa = FX_ANIM_TABLE[g_game.stage];
+    const AnimDef *fxa = FX_ANIM_TABLE[g_game.cast];
     for (int i = 0; i < n; i++) {
         int k = items[i].idx;
         if (items[i].kind == 0) {
@@ -545,9 +570,9 @@ void render_prepare(void) {
                 uint16_t t = (uint16_t)(TILE_SPARKS + (f->timer >= 8 ? 0 : (f->timer >= 4 ? 9 : 18)));
                 sat_push(sx - 12, sy - 12, 0x0A, TILE_ATTR(3, 1, 0, f->facing_left, t));
             } else if (f->kind == FXK_ORB) {
-                sat_push(sx - 12, sy - 22 - ((g_game.frame >> 3) & 3), 0x0A, TILE_ATTR(3, 1, 0, 0, TILE_ORB));
+                if (f->timer > 64 || (g_game.frame & 2)) sat_push(sx - 8, sy - 15, 0x05, TILE_ATTR(3, 1, 0, 0, TILE_DOME));
             } else if (f->kind == FXK_HEALTH) {
-                sat_push(sx - 8, sy - 15, 0x05, TILE_ATTR(3, 1, 0, 0, TILE_KIT));
+                if (f->timer > 64 || (g_game.frame & 2)) sat_push(sx - 12, sy - 15, 0x09, TILE_ATTR(3, 1, 0, 0, TILE_PILL + ((g_game.frame & 2) ? 6 : 0)));
             } else if (ready) {
                 uint8_t pal = (f->kind == FXK_POWER) ? big_pal : 3;
                 if (f->fx_id == FX_OPTIC) {     /* the beam: 32-pixel links up to the edge of the screen */
@@ -732,16 +757,17 @@ void render_stage_intro_screen(void) {
     set_line(0, HUD_PAL0);
     pal_want[0] = 0;
     set_line(2, HERO_PALS_MD[g_players[0].hero_id]);
-    set_line(3, STAGE_PAL3_MD[s]);
+    uint8_t boss = STAGE_BOSS[s];
+    set_line(3, CAST_PAL3_MD[3 + boss]);
     if (s == 7) text_centred(4, "FINAL STAGE");
     else { render_text(16, 4, "STAGE"); render_num(22, 4, s + 1, 1); }
     text_centred(6, STAGE_NAMES[s]);
     rule(8, 68); rule(22, 68);
     figure(SLOT_P1, HERO_ANIM_TABLE[g_players[0].hero_id][HANIM_IDLE].start_fid, 90, 172, 0, 2);
-    figure(SLOT_EN0 + 4, ENEMY_ANIM_TABLE[s][2][EANIM_IDLE].start_fid, 230, 172, 1, 3);
+    figure(SLOT_EN0 + 4, ENEMY_ANIM_TABLE[3 + boss][0][EANIM_IDLE].start_fid, 230, 172, 1, 3);
     render_text(19, 15, "VS");
     render_text(11 - text_len(HERO_FULL[g_players[0].hero_id]) / 2, 24, HERO_FULL[g_players[0].hero_id]);
-    render_text(29 - text_len(BOSS_NAMES[s]) / 2, 24, BOSS_NAMES[s]);
+    render_text(29 - text_len(BOSS_NAMES[boss - EN_PYRO]) / 2, 24, BOSS_NAMES[boss - EN_PYRO]);
     screen_end(0);
 }
 

@@ -1,8 +1,8 @@
 """Convert the arcade sprites to Genesis metasprites without losing pixels.
 
 Every animation follows its script in the 68000 ROM (table at 0x26A20). Heroes keep their own palette; the
-enemies of a stage get one palette made for exactly the three types (two soldiers and the boss) that appear there,
-so soldiers are stored once per stage they appear in. Identical pictures are stored once.
+enemies share one palette line: a stage's two kinds of soldiers, or a boss, who fights alone as in the arcade and has
+the line to himself. Stages with the same soldiers use the same pictures with different colours.
 """
 import json
 import struct
@@ -34,23 +34,38 @@ def _e(melee, ranged, hurt=(4, 0), down=((4, 3),), getup=(1, 1)):
     return [[(1, 0)], [(2, 0)], [melee], [ranged], [hurt], list(down), [getup]]
 
 
-# name, entity, palette block, palette line, scripts per state
+# name, entity, scripts per state
 ENEMY_DEFS = [
-    ("SENTINEL",   18, 0x8416A, 1, _e((7, 0), (7, 2))),
-    ("HEAVY",      19, 0x8416A, 3, _e((7, 0), (7, 1), down=((4, 6),))),
-    ("ALLIGATOR",  21, 0x848FC, 0, _e((7, 0), (7, 1), hurt=(3, 0), down=((5, 0),))),
-    ("HOVER",      25, 0x84550, 1, _e((7, 1), (5, 0), hurt=(4, 3), down=((4, 4),), getup=(1, 0))),
-    ("PYRO",       35, 0x841EC, 0, _e((7, 2), (7, 0), down=((5, 0), (0, 1)))),
-    ("BLOB",       37, 0x845D2, 0, _e((7, 0), (7, 1))),
-    ("WENDIGO",    38, 0x8497E, 3, _e((7, 0), (7, 1))),
-    ("NIMROD",     39, 0x84D68, 0, _e((7, 0), (7, 1))),
-    ("WHITEQUEEN", 44, 0x851B6, 2, _e((7, 0), (7, 1), down=((4, 3), (0, 0)))),
-    ("JUGGERNAUT", 40, 0x8559C, 1, _e((7, 0), (7, 1))),
-    ("MONOLITH",   42, 0x858E2, 0, _e((7, 1), (7, 0))),
-    ("MAGNETO",    45, 0x85BA6, 0, _e((7, 3), (7, 4))),
+    ("SENTINEL",   18, _e((7, 0), (7, 2))),
+    ("HEAVY",      19, _e((7, 0), (7, 1), down=((4, 6),))),
+    ("ALLIGATOR",  21, _e((7, 0), (7, 1), hurt=(3, 0), down=((5, 0),))),
+    ("HOVER",      25, _e((7, 1), (5, 0), hurt=(4, 3), down=((4, 4),), getup=(1, 0))),
+    ("PYRO",       36, _e((7, 2), (7, 0))),
+    ("BLOB",       37, _e((7, 0), (7, 1))),
+    ("WENDIGO",    38, _e((7, 0), (7, 1))),
+    ("NIMROD",     39, _e((7, 0), (7, 1))),
+    ("WHITEQUEEN", 44, _e((7, 0), (7, 1), down=((4, 3), (0, 0)))),
+    ("JUGGERNAUT", 41, _e((7, 0), (7, 1))),
+    ("MONOLITH",   43, _e((7, 1), (7, 0))),
+    ("MAGNETO",    46, _e((7, 3), (7, 4))),
 ]
-# stage -> soldier A, soldier B, boss
-STAGE_TYPES = [(0, 1, 4), (1, 3, 5), (2, 0, 6), (2, 1, 7), (3, 0, 8), (0, 2, 9), (1, 3, 10), (1, 0, 11)]
+# Who shares the enemies' palette line. The arcade numbers its colours: a spawn record says which one a character wears,
+# and every stage loads its own block for 7-10 and 21-31, the common ones being at 0x83CF8 (0-6) and 0x83DDA (11-15).
+# A group is stored once; each of its casts (a stage's soldiers, or a boss alone) has its own colours for the same pens.
+# group: characters, casts; cast: (block, line) per character
+_HEAVY = (0x83DDA, 0)
+GROUPS = [
+    ((0, 1), [[(0x83CF8, 6), _HEAVY]]),                             # stage 1
+    ((0, 1), [[(0x84550, 3), _HEAVY]]),                             # stage 2
+    ((0, 1), [[(0x850D2, 3), _HEAVY], [(0x8551A, 3), _HEAVY]]),     # stages 5 and 6
+    ((0, 2), [[(0x848FC, 3), (0x8497E, 3)]]),                       # stage 3
+    ((0, 2), [[(0x84CE6, 3), (0x84D68, 3)]]),                       # stage 4
+    ((0, 3), [[(0x85860, 3), (0x858E2, 1)]]),                       # stage 7
+    ((4,), [[(0x841EC, 5)]]), ((5,), [[(0x845D2, 6)]]), ((6,), [[(0x8497E, 10)]]), ((7,), [[(0x84D68, 5)]]),
+    ((8,), [[(0x851B6, 7)]]), ((9,), [[(0x851B6, 10)]]), ((10,), [[(0x8559C, 7)]]), ((11,), [[(0x85BA6, 0)]]),
+]
+STAGE_CAST = [0, 1, 4, 5, 2, 3, 6, 14]      # numbers count the casts above in order; a boss's cast is 3 + its character
+PILL, DOME = (0x83CF8, 4), (0x83DDA, 3)     # colours 4 and 14: the two things a soldier may drop
 
 # Common effects: name, entity, frames of its script, room
 COMMON_FX = [("FIREBALL", 56, [0, 1, 2], MAX_FX1), ("LASER", 60, [0, 1], MAX_FX1), ("BOLT", 62, [2, 3], MAX_FX1),
@@ -187,6 +202,48 @@ def best_palette(cols, wts, n, fixed=()):
     return allc[pick].astype(np.uint8)
 
 
+MD_LEVELS = np.arange(8) * 255 // 7
+
+
+def share_pens(cols, wts, n=13):
+    """cols: (pens, casts, 3). Sort the pens into n groups so that one colour per group and cast loses the least.
+    Returns group of each pen, colours (n, casts, 3), mean error."""
+    cols, wts = np.asarray(cols, float), np.asarray(wts, float)
+    k, w = len(cols), np.sqrt(RGB_W)
+    x = (cols * w).reshape(k, -1)
+
+    def quant(c):
+        return MD_LEVELS[np.rint(c / 255 * 7).astype(int)]
+
+    def far(pal):
+        return ((x[:, None] - (pal * w).reshape(len(pal), -1)[None]) ** 2).sum(2)
+
+    best, rng = None, np.random.default_rng(1)
+    for trial in range(200):
+        pick = [int(rng.integers(k))]       # k-means++, each group's colour being one the Genesis has
+        while len(pick) < min(n, k):
+            d = ((x[:, None] - x[pick][None]) ** 2).sum(2).min(1) * wts
+            pick.append(int(np.argmax(d)) if trial == 0 or d.sum() == 0 else int(rng.choice(k, p=d / d.sum())))
+        pal = quant(cols[pick])
+        for _ in range(30):
+            g, new = far(pal).argmin(1), pal.copy()
+            for i in range(len(pal)):
+                m = g == i
+                if m.any():
+                    new[i] = quant(np.average(cols[m], axis=0, weights=wts[m]))
+            if (new == pal).all():
+                break
+            pal = new
+        d = far(pal)
+        e = float((d.min(1) * wts).sum())
+        if best is None or e < best[0]:
+            best = e, d.argmin(1), pal
+    e, g, pal = best
+    out = np.zeros((n, cols.shape[1], 3), np.uint8)
+    out[:len(pal)] = pal
+    return g, out, float(np.sqrt(e / wts.sum() / cols.shape[1] / RGB_W.sum()))
+
+
 def nearest(cols, pal, first=1):
     return np.argmin(dist(cols, pal), 1).astype(np.uint8) + first
 
@@ -251,58 +308,60 @@ def convert_all_sprites(rom):
     ]
     print(f"Heroes: {len(pk.tiles)//1024} KB")
 
-    # One palette per stage for its three enemy types and the common effects
-    src = [pal_line(rom, pa, line) for _, _, pa, line, _ in ENEMY_DEFS]
-    use = []
-    for _, ent, _, _, states in ENEMY_DEFS:
+    def usage(ent, scripts, only=None):
         n = np.zeros(16)
-        for sc in states[:4]:
-            for g, a in sc:
-                for _, p, c in rom.get_anim_frames(ent, g, a, 6):
-                    n += np.bincount(picture(p, c, False)[0].ravel(), minlength=16)
+        for g, a in scripts:
+            fr = rom.get_anim_frames(ent, g, a, 24)
+            for _, p, c in ([fr[i] for i in only] if only else fr[:6]):
+                n += np.bincount(picture(p, c, False)[0].ravel(), minlength=16)
         n[0] = n[15] = 0
-        use.append(n / n.sum())
-    fxsrc, firesrc = pal_line(rom, *FX_PAL), pal_line(rom, *FIRE_PAL)
-    n = np.zeros(16)
-    for _, ent, pick, _ in COMMON_FX[3:]:
-        for i in pick:
-            _, p, c = rom.get_anim_frames(ent, 0, 0, 24)[i]
-            n += np.bincount(picture(p, c, False)[0].ravel(), minlength=16)
-    n[0] = n[15] = 0
-    fxuse = n / n.sum()
+        return n / n.sum()
 
-    stage_pal, stage_md, enemy_map, efx_map, static_tiles, p2_luts = [], [], [], [], [], bytearray()
-    for s, types in enumerate(STAGE_TYPES):
-        cols, wts = [], []
-        for sc, us, w in [(src[t], use[t], w) for t, w in zip(types, (1.0, 1.0, 1.6))] + [(firesrc, fxuse, 0.3)]:
+    use = [usage(ent, [x for sc in states[:4] for x in sc]) for _, ent, states in ENEMY_DEFS]
+    # the common effects take what the characters leave
+    fxs = [(pal_line(rom, *FX_PAL), np.mean([usage(e, [(0, 0)], pick) for _, e, pick, _ in COMMON_FX[:3]], 0), 0.05),
+           (pal_line(rom, *FIRE_PAL), usage(COMMON_FX[3][1], [(0, 0)], COMMON_FX[3][2]), 0.12)]
+    cast_pal, cast_md, cast_group, cast_types, enemy_map, efx_map = [], [], [], [], [], []
+    static_tiles, p2_luts = [], bytearray()
+    for gi, (chars, casts) in enumerate(GROUPS):
+        cols, wts, who = [], [], []
+        for j, t in enumerate(chars):
+            pals = [pal_line(rom, *c[j]) for c in casts]
             for i in range(1, 15):
-                if us[i] > 0:
-                    cols.append(sc[i])
-                    wts.append(w * max(us[i], 0.02))
-        pal = best_palette(cols, wts, 13, fixed=[(0, 0, 0), (255, 255, 255)])
-        full = np.zeros((16, 3), np.uint8)
-        full[1:14] = pal  # 14 and 15 are the VDP's highlight and shadow operators on this line
-        md = rgb888_to_md(full)
-        stage_pal.append(full)
-        stage_md.append(md)
-        err = np.sqrt(np.average(dist(cols, pal).min(1) / 7, weights=wts))
-        row = []
-        for role, t in enumerate(types):
-            name, ent, _, _, states = ENEMY_DEFS[t]
+                cols.append([p[i] for p in pals])
+                wts.append(max(use[t][i], 0.004))
+                who.append(j)
+        for k, (pal, us, w) in enumerate(fxs):
+            for i in range(1, 15):
+                cols.append([pal[i]] * len(casts))
+                wts.append(w * max(us[i], 0.002))
+                who.append(len(chars) + k)
+        g, pal, err = share_pens(cols, wts)
+        who, remap = np.array(who), []
+        for k in range(len(chars) + len(fxs)):
             rm = np.zeros(16, np.uint8)
-            rm[1:15] = nearest(src[t][1:15], pal)
-            row.append([anim(ent, sc, rm, MAX_BOSS if role == 2 else MAX_SOLDIER, False, f"{name} {st}", 5)
-                        for st, sc in zip(ENEMY_STATES, states)])
-        enemy_map.append(row)
-        rm, fm = np.zeros(16, np.uint8), np.zeros(16, np.uint8)
-        rm[1:15], fm[1:15] = nearest(fxsrc[1:15], pal), nearest(firesrc[1:15], pal)
-        efx_map.append([anim(e, [(0, 0)], fm if n == "EXPLODE" else rm, lim, False, n, 3, pick) for n, e, pick, lim in COMMON_FX])
-        static_tiles.append(static_effects(rom, rm, pal))
-        for h in range(6):
-            m = np.zeros(16, np.uint8)
-            m[1:15] = nearest(hero_pals[h][1:15], pal)
-            p2_luts += bytes(int(m[b >> 4]) << 4 | int(m[b & 15]) for b in range(256))
-        print(f"Stage {s+1}: enemy colours off by {err:.1f} of 255 on average, {len(pk.tiles)//1024} KB so far")
+            rm[1:15] = g[who == k] + 1
+            remap.append(rm)
+        boss = chars[0] >= 4
+        row = [[anim(ENEMY_DEFS[t][1], sc, remap[j], MAX_BOSS if boss else MAX_SOLDIER, False, f"{ENEMY_DEFS[t][0]} {st}", 5)
+                for st, sc in zip(ENEMY_STATES, ENEMY_DEFS[t][2])] for j, t in enumerate(chars)]
+        efx = [anim(e, [(0, 0)], remap[-1] if n == "EXPLODE" else remap[-2], lim, False, n, 3, pick)
+               for n, e, pick, lim in COMMON_FX]
+        static_tiles.append(static_effects(rom, remap[-2], pal[:, 0]))
+        for c in range(len(casts)):
+            full = np.zeros((16, 3), np.uint8)
+            full[1:14] = pal[:, c]  # 14 and 15 are the VDP's highlight and shadow operators on this line
+            cast_pal.append(full)
+            cast_md.append(rgb888_to_md(full))
+            cast_group.append(gi)
+            cast_types.append(list(chars) + [chars[0]] * (2 - len(chars)))
+            enemy_map.append(row + row[:1] * (2 - len(row)))
+            efx_map.append(efx)
+            for h in range(6):
+                m = np.zeros(16, np.uint8)
+                m[1:15] = nearest(hero_pals[h][1:15], pal[:, c])
+                p2_luts += bytes(int(m[b >> 4]) << 4 | int(m[b & 15]) for b in range(256))
+        print(f"{'+'.join(ENEMY_DEFS[t][0] for t in chars)}: colours off by {err:.1f} of 255 on average, {len(pk.tiles)//1024} KB so far")
 
     p64, p32 = portraits(rom, hero_pals)
     (BUILD / "spr_tiles.bin").write_bytes(bytes(pk.tiles))
@@ -315,8 +374,9 @@ def convert_all_sprites(rom):
     assert len(pk.pieces) // 6 < 65536
     (BUILD / "sprites_meta.json").write_text(json.dumps(dict(
         total_frames=len(pk.frames), hero_pals_md=[[int(x) for x in p] for p in hero_md],
-        stage_pal3_md=[[int(x) for x in p] for p in stage_md], hero_anim_map=hero_map, enemy_anim_map=enemy_map,
-        fx_anim_map=[powers + e for e in efx_map], stage_types=STAGE_TYPES), indent=1))
+        cast_pal3_md=[[int(x) for x in p] for p in cast_md], hero_anim_map=hero_map, enemy_anim_map=enemy_map,
+        fx_anim_map=[powers + e for e in efx_map], cast_types=cast_types,
+        cast_group=cast_group, stage_cast=STAGE_CAST), indent=1))
     print(f"{len(pk.frames)} frames, {len(pk.seen)} pictures, {len(pk.tiles)//1024} KB, largest "
           f"{max(f[2] for f in pk.frames)} tiles, most pieces {max(f[3] for f in pk.frames)}")
     for d in sorted(dropped):
@@ -324,32 +384,37 @@ def convert_all_sprites(rom):
     for h in range(6):
         preview(pk, hero_map[h], hero_pals[h], f"hero{h}_md.png")
         preview(pk, [powers[h]], hero_pals[h], f"power{h}_md.png")
-    for s in range(8):
-        preview(pk, [a for r in enemy_map[s] for a in r] + efx_map[s], stage_pal[s], f"enemies{s+1}_md.png")
+    for c in range(len(cast_pal)):
+        preview(pk, [a for r in enemy_map[c] for a in r] + efx_map[c], cast_pal[c], f"cast{c}_md.png")
 
 
 def static_effects(rom, rm, pal):
-    """40 tiles per stage that stay in video memory: 3 hit sparks (3x3 cells), power orb (3x3), health kit (2x2)."""
+    """Tiles that stay in video memory: 3 hit sparks (3x3 cells); what soldiers drop: the health capsule in its two
+    colours (3x2 each) and the mutant power dome (2x2). 43 tiles."""
     out = bytearray()
 
-    def put(a, n):
+    def put(a, n, h=3):
         for tx in range(n):
-            for ty in range(n):
+            for ty in range(h):
                 out.extend(pack_tile_4bpp(a[ty * 8:ty * 8 + 8, tx * 8:tx * 8 + 8]))
 
-    for ent, frames in ((63, 3), (85, 1)):
+    for ent, frames in ((63, 3),):
         for _, p, c in rom.get_anim_frames(ent, 0, 0, frames):
             buf = rom.render_metasprite_indexed(p, c, True, False, 96, 96)[0]
             ys, xs = np.nonzero(buf)
             y0, x0 = (int(ys.min()) + int(ys.max())) // 2 - 11, (int(xs.min()) + int(xs.max())) // 2 - 11
             put(rm[buf[y0:y0 + 24, x0:x0 + 24]], 3)
-    kit = ["................", "................", "......kkkk......", ".....k....k.....", ".kkkkkkkkkkkkkk.",
-           "kwwwwwwwwwwwwwwk", "kwwwwwwrrwwwwwwk", "kwwwwwwrrwwwwwwk", "kwwwwrrrrrrwwwwk", "kwwwwrrrrrrwwwwk",
-           "kwwwwwwrrwwwwwwk", "kwwwwwwrrwwwwwwk", "kwwwwwwwwwwwwwwk", ".kkkkkkkkkkkkkk.", "................",
-           "................"]
-    c = dict(zip("kwr", nearest([(0, 0, 0), (255, 255, 255), (230, 20, 20)], pal)))
-    put(np.array([[c.get(x, 0) for x in r] for r in kit], np.uint8), 2)
-    assert len(out) == 40 * 32
+    for ptr, src, w, h in ((0x29F16, PILL, 3, 2), (0x29F1C, PILL, 3, 2), (0x29F8E, DOME, 2, 2)):
+        buf = rom.render_metasprite_indexed(ptr, 1, True, False, 96, 96)[0]
+        ys, xs = np.nonzero(buf)
+        g = np.zeros((h * 8, w * 8), np.uint8)
+        part = buf[ys.min():ys.max() + 1, xs.min():xs.max() + 1][-h * 8:, :w * 8]
+        m = np.zeros(16, np.uint8)
+        m[1:16] = nearest(pal_line(rom, *src)[1:16], pal)
+        x0 = (w * 8 - part.shape[1]) // 2
+        g[h * 8 - part.shape[0]:, x0:x0 + part.shape[1]] = m[part]
+        put(g, w, h)
+    assert len(out) == 43 * 32
     return bytes(out)
 
 

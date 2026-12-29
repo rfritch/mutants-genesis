@@ -58,6 +58,17 @@ enum {
     FX_FIREBALL, FX_LASER, FX_BOLT, FX_EXPLODE, FX_COUNT
 };
 
+/* Who comes in a stage, from the arcade's own lists (tools/convert_waves.py) */
+typedef struct {
+    int16_t  cam;           /* where the camera stops for him; equal numbers = one fight */
+    uint8_t  type;          /* EN_* */
+    uint8_t  behind;        /* comes from the left */
+    uint8_t  who;           /* 1 = when one plays, 2 = when two play */
+    uint8_t  item;          /* 1 = drops health, 2 = drops mutant power */
+    uint8_t  strength;      /* as in the arcade */
+    uint8_t  y;
+} Spawn;
+
 /* What an effect object is */
 enum { FXK_POWER = 0, FXK_SHOT, FXK_SPARK, FXK_ORB, FXK_HEALTH, FXK_EXPLODE };
 
@@ -124,7 +135,9 @@ typedef struct {
     uint8_t  active;
     uint8_t  type;          /* EN_* */
     uint8_t  is_boss;
-    uint8_t  role;          /* 0, 1 = the stage's soldiers, 2 = boss: picks the pictures */
+    uint8_t  role;          /* 0, 1 = which of the two characters of the cast: picks the pictures */
+    uint8_t  item;          /* what he drops (see Spawn) */
+    uint8_t  inside;        /* has come onto the screen: stays there, and can be hit */
     uint8_t  hits;          /* blows taken in a row */
     uint8_t  facing_left;
     uint8_t  state;         /* EANIM_* */
@@ -165,10 +178,12 @@ typedef struct {
 typedef struct {
     uint8_t  mode;
     uint8_t  stage;         /* 0..7 (Stages 1..8) */
-    uint8_t  wave;          /* counts up; the last one is the boss */
-    uint8_t  n_waves;
-    uint8_t  wave_out;      /* its enemies have appeared */
-    uint8_t  boss_spawned;
+    uint8_t  cast;          /* who shares the enemies' colours now: the stage's soldiers or a boss */
+    uint8_t  wave;          /* fights that are over */
+    uint8_t  wave_out;      /* a fight is on */
+    uint8_t  spawn_wait;    /* until the next one appears */
+    uint16_t next;          /* who comes next, in SPAWNS */
+    uint16_t last;
     uint8_t  boss_defeated;
     uint8_t  go_arrow_timer;
     uint8_t  screen_shake;
@@ -198,6 +213,7 @@ extern Enemy     g_enemies[MAX_ENEMIES];
 extern FxObj     g_fx[MAX_FX];
 
 void render_load_stage(uint8_t stage_idx);
+void render_cast(uint8_t cast);     /* other enemies: their colours and effects */
 void render_prepare(void);          /* build the next picture in RAM (any time) */
 void render_commit(void);           /* send it (first thing in the vertical blank) */
 void render_title_screen(void);
@@ -215,6 +231,7 @@ void render_text(int x, int y, const char *s);
 void render_num(int x, int y, uint32_t v, int digits);
 
 void combat_init_player(int p_idx, uint8_t hero_id, int16_t start_x, int16_t start_y);
+void combat_least_powers(int i);     /* at least one mutant power for each player in the game */
 void combat_update_players(void);
 void combat_animate_players(void);
 void combat_update_fx(void);

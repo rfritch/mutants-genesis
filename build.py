@@ -50,6 +50,8 @@ def main():
         run(sys.executable, "tools/convert_stages.py")
     if rebuild_assets or not (BUILD / "sprites_meta.json").exists():
         run(sys.executable, "tools/convert_sprites.py")
+    if rebuild_assets or not (BUILD / "waves.json").exists():
+        run(sys.executable, "tools/convert_waves.py")
     if rebuild_assets or not (BUILD / "title.bin").exists():
         run(sys.executable, "tools/convert_title.py")
     if rebuild_assets or not (BUILD / "audio_meta.json").exists():
@@ -136,9 +138,10 @@ def main():
         lines.append("    { " + ", ".join(f"0x{c:04X}" for c in p) + " },")
     lines.append("};")
 
-    # Stage Palette 3 (8 x 16 Genesis CRAM words)
-    lines.append("static const uint16_t STAGE_PAL3_MD[8][16] = {")
-    for p in sprites_meta["stage_pal3_md"]:
+    # The enemies' palette line, one per cast (a stage's soldiers, or a boss)
+    casts = len(sprites_meta["cast_pal3_md"])
+    lines.append(f"static const uint16_t CAST_PAL3_MD[{casts}][16] = {{")
+    for p in sprites_meta["cast_pal3_md"]:
         lines.append("    { " + ", ".join(f"0x{c:04X}" for c in p) + " },")
     lines.append("};")
 
@@ -154,9 +157,14 @@ def main():
             return "{" + ", ".join(brace(x) if isinstance(x, list) else str(x) for x in v) + "}"
         lines.append(f"static const {name}{dims} = {brace(rows)};")
 
-    table("AnimDef ENEMY_ANIM_TABLE", "[8][3][EANIM_COUNT]", sprites_meta["enemy_anim_map"])
-    table("AnimDef FX_ANIM_TABLE", "[8][FX_COUNT]", sprites_meta["fx_anim_map"])
-    table("uint8_t STAGE_TYPES", "[8][3]", sprites_meta["stage_types"])
+    table("AnimDef ENEMY_ANIM_TABLE", f"[{casts}][2][EANIM_COUNT]", sprites_meta["enemy_anim_map"])
+    table("AnimDef FX_ANIM_TABLE", f"[{casts}][FX_COUNT]", sprites_meta["fx_anim_map"])
+    table("uint8_t CAST_TYPES", f"[{casts}][2]", sprites_meta["cast_types"])
+    table("uint8_t CAST_GROUP", f"[{casts}]", sprites_meta["cast_group"])
+    table("uint8_t STAGE_CAST", "[8]", sprites_meta["stage_cast"])
+    waves = json.loads((BUILD / "waves.json").read_text())
+    table("Spawn SPAWNS", f"[{sum(map(len, waves))}]", [e for w in waves for e in w])
+    table("uint16_t SPAWN_FIRST", "[9]", [sum(map(len, waves[:i])) for i in range(9)])
     lines.append("")
     lines.append("#endif")
     (BUILD / "layout.h").write_text("\n".join(lines) + "\n")

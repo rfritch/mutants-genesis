@@ -36,9 +36,9 @@
 #define TILE_SPR_BASE     1072U
 #define TILE_FX0          1680U
 #define TILE_FX1          1920U
-#define TILE_ORB          2004U
+#define TILE_PILL         2004U /* 6 + 6 tiles; 2016 is the scroll table */
 #define TILE_SPARKS       2017U
-#define TILE_KIT          2044U
+#define TILE_DOME         2044U
 #define TILE_SHADOW       (TILE_HUD_BASE + 72U) /* 32x8, shadow operator */
 
 #define VRAM_PLANE_A      0xC000

@@ -72,7 +72,7 @@ FxObj *spawn_fx(uint8_t kind, uint8_t fx_id, uint8_t owner, int16_t x, int16_t y
         for (int i = 0; i < MAX_FX; i++) if (g_fx[i].kind == FXK_SPARK) { f = &g_fx[i]; break; }
         if (!f) return 0;
     }
-    const AnimDef *ad = &FX_ANIM_TABLE[g_game.stage][fx_id];
+    const AnimDef *ad = &FX_ANIM_TABLE[g_game.cast][fx_id];
     f->active = 1; f->kind = kind; f->fx_id = fx_id; f->owner = owner; f->facing_left = left;
     f->x = x; f->y = y; f->z = z; f->vx = vx; f->vy = vy;
     f->dmg = dmg; f->timer = timer; f->anim_idx = 0;
@@ -88,10 +88,24 @@ static void spark(int16_t x, int16_t y, int16_t z) {
 static void add_score(int p, uint32_t pts) {
     if (p < 0 || p >= MAX_PLAYERS) return;
     Player *pl = &g_players[p];
-    uint32_t before = pl->score / 30000;
     pl->score += pts;
-    if (pl->score / 30000 != before && pl->lives < 9) { pl->lives++; sfx_play(SFX_ORB, 8); }
     if (pl->score > g_game.hi_score) g_game.hi_score = pl->score;
+}
+
+/* Mutant powers as in the arcade: everyone starts with as many as there are players, and has at least that many when he
+   gets up again; whoever joins later brings one for everybody else. Never more than 8. */
+#define MAX_POWERS 8
+static int players_in(void) { return (g_players[0].active != 0) + (g_players[1].active != 0); }
+
+void combat_least_powers(int i) {
+    uint8_t n = (uint8_t)players_in();
+    if (g_players[i].powers < n) g_players[i].powers = n;
+}
+
+static void someone_joined(int i) {
+    Player *o = &g_players[1 - i];
+    if (o->active && o->powers < MAX_POWERS) o->powers++;
+    combat_least_powers(i);
 }
 
 /* ---- blows */
@@ -103,7 +117,7 @@ void combat_init_player(int p_idx, uint8_t hero_id, int16_t start_x, int16_t sta
     p->x = start_x; p->y = start_y; p->z = 0; p->vz = 0; p->vx = 0;
     p->hp = p->max_hp = HERO_STATS[hero_id].max_hp;
     p->lives = 3;
-    p->powers = 3;
+    p->powers = 0;
     p->combo_step = 0;
     p->invuln_timer = 90;
     p->atk_buf = 0;
@@ -113,7 +127,7 @@ void combat_init_player(int p_idx, uint8_t hero_id, int16_t start_x, int16_t sta
 }
 
 static void enemy_state(Enemy *e, uint8_t st) {
-    const AnimDef *ad = &ENEMY_ANIM_TABLE[g_game.stage][e->role][st];
+    const AnimDef *ad = &ENEMY_ANIM_TABLE[g_game.cast][e->role][st];
     e->state = st;
     e->anim_idx = 0;
     e->anim_timer = ((const SprFrame *)SPR_FRAMES_ADDR)[ad->start_fid].dur;
@@ -133,7 +147,7 @@ static int is_woman(const Player *p) { return p->hero_id == HERO_STORM || p->her
 
 void combat_damage_enemy(int e_idx, int p_idx, int dmg, int knock_dir, int launch) {
     Enemy *e = &g_enemies[e_idx];
-    if (!e->active || e->state == EANIM_DOWN || e->state == EANIM_GETUP) return;
+    if (!e->active || !e->inside || e->state == EANIM_DOWN || e->state == EANIM_GETUP) return;
 
     e->hp -= dmg;
     e->flash_timer = 7;
@@ -149,12 +163,7 @@ void combat_damage_enemy(int e_idx, int p_idx, int dmg, int knock_dir, int launc
         g_game.screen_shake = e->is_boss ? 24 : 6;
         sfx_play(e->is_boss ? SFX_VOX_KO : blow_sfx(p_idx), e->is_boss ? 9 : 4);
         add_score(p_idx, e->is_boss ? 5000 : 500);
-        if (!e->is_boss && ((g_game.frame + (uint32_t)e_idx * 7) & 3) == 0) {
-            /* hurt players find health more often */
-            uint8_t kind = (g_game.frame & 4) ? FXK_ORB : FXK_HEALTH;
-            if (p_idx >= 0 && p_idx < 2 && g_players[p_idx].hp * 3 < g_players[p_idx].max_hp) kind = FXK_HEALTH;
-            spawn_fx(kind, FX_EXPLODE, 2, e->x, e->y, 0, 0, 0, 0, 250, 0);
-        }
+        if (e->item) spawn_fx(e->item == 1 ? FXK_HEALTH : FXK_ORB, FX_EXPLODE, 2, e->x, e->y, 0, 0, 0, 0, 224, 0);
         return;
     }
     e->hits++;
@@ -211,7 +220,7 @@ static int check_melee_hit(int p_idx, int reach, int dmg, int launch) {
     int dir = p->facing_left ? -1 : 1, hit = 0;
     for (int i = 0; i < MAX_ENEMIES; i++) {
         Enemy *e = &g_enemies[i];
-        if (!e->active || e->state == EANIM_DOWN || e->state == EANIM_GETUP) continue;
+        if (!e->active || !e->inside || e->state == EANIM_DOWN || e->state == EANIM_GETUP) continue;
         int16_t dx = (e->x - p->x) * dir, dy = e->y - p->y;
         if (dy < 0) dy = -dy;
         if (dx >= -14 && dx <= reach + (e->is_boss ? 10 : 0) && dy <= 18) {
@@ -222,11 +231,11 @@ static int check_melee_hit(int p_idx, int reach, int dmg, int launch) {
     return hit;
 }
 
-/* ---- mutant powers: an orb each, or health when none is left, as in the arcade */
+/* ---- mutant powers: when none is left, one costs 3 of the 10 parts of the health bar, and takes at least 4 */
 static int power_start(int i) {
     Player *p = &g_players[i];
     if (p->powers) p->powers--;
-    else if (p->hp > 20) p->hp -= 18;
+    else if (p->hp * 10 >= p->max_hp * 4) p->hp -= p->max_hp * 3 / 10;
     else return 0;
     player_set_state(p, HANIM_POWER);
     p->vz = 0; p->vx = 0;
@@ -319,7 +328,7 @@ static void player_update(int i) {
                 else if (p->lives > 1) {
                     p->lives--;
                     p->hp = p->max_hp;
-                    if (p->powers < 3) p->powers = 3;
+                    combat_least_powers(i);
                     player_set_state(p, HANIM_GETUP);
                     sfx_play(SFX_VOX_NAME + p->hero_id, 6);
                     p->invuln_timer = 120;
@@ -392,6 +401,7 @@ void combat_update_players(void) {
         if (g_players[i].active || !((i ? g_game.pad2_trig : g_game.pad1_trig) & BTN_START)) continue;
         uint8_t h = g_players[i].max_hp ? g_players[i].hero_id : (uint8_t)((g_players[1 - i].hero_id + 1) % HERO_COUNT);
         combat_init_player(i, h, g_game.cam_x + 70, 184);
+        someone_joined(i);
         sfx_play(SFX_VOX_NAME + h, 7);
         if (i) g_game.pad2_trig = 0; else g_game.pad1_trig = 0;
     }
@@ -417,7 +427,7 @@ void combat_update_fx(void) {
         f->x += f->vx;
         f->y += f->vy;
         if (f->kind == FXK_POWER || f->kind == FXK_SHOT || f->kind == FXK_EXPLODE) {
-            const AnimDef *ad = &FX_ANIM_TABLE[g_game.stage][f->fx_id];
+            const AnimDef *ad = &FX_ANIM_TABLE[g_game.cast][f->fx_id];
             int end = anim_step(ad, &f->anim_idx, &f->anim_timer, f->kind != FXK_EXPLODE && f->fx_id != FX_COLOSSUS && f->fx_id != FX_DAZZLER);
             f->cur_fid = ad->start_fid + f->anim_idx;
             if (end && f->kind == FXK_EXPLODE) { f->active = 0; continue; }
@@ -441,19 +451,18 @@ void combat_update_fx(void) {
             for (int p = 0; p < MAX_PLAYERS; p++) {
                 Player *pl = &g_players[p];
                 if (!pl->active || pl->hp <= 0) continue;
+                /* left lying while nobody needs it */
+                if (f->kind == FXK_ORB ? pl->powers >= MAX_POWERS : pl->hp >= pl->max_hp) continue;
                 int16_t dx = pl->x - f->x, dy = pl->y - f->y;
                 if (dx < 0) dx = -dx;
                 if (dy < 0) dy = -dy;
                 if (dx < 24 && dy < 14) {
-                    if (f->kind == FXK_ORB) { if (pl->powers < 5) pl->powers++; }
-                    else { pl->hp += 45; if (pl->hp > pl->max_hp) pl->hp = pl->max_hp; }
-                    add_score(p, 300);
+                    if (f->kind == FXK_ORB) pl->powers++; else pl->hp = pl->max_hp;
                     sfx_play(f->kind == FXK_ORB ? SFX_ORB : SFX_HEAL, 6);
                     f->active = 0;
                     break;
                 }
             }
-            if ((g_game.frame & 1) == 0) continue;      /* pickups stay twice as long */
         }
         if (f->timer) f->timer--; else f->active = 0;
     }

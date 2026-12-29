@@ -59,7 +59,8 @@ static void enter_stage_play(void) {
         combat_init_player(i, p->hero_id, g_game.cam_x + 64 + i * 24, 172 + i * 24);
         p->score = score;
         p->lives = lives;
-        p->powers = powers < 3 ? 3 : powers;
+        p->powers = powers;
+        combat_least_powers(i);
     }
     render_load_stage(g_game.stage);
     enemies_init_stage(g_game.stage);
@@ -207,6 +208,7 @@ int main(void) {
                 if (who >= 0) {
                     uint8_t hero = (who && !g_players[1].max_hp) ? (uint8_t)((g_players[0].hero_id + 1) % 6) : g_players[who].hero_id;
                     combat_init_player(who, hero, g_game.cam_x + 70, 176);
+                    combat_least_powers(who);
                     g_game.mode = MODE_PLAY;
                     sfx_play(SFX_VOX_NAME + hero, 8);
                 } else if (ANY_TRIG & (BTN_B | BTN_C)) {

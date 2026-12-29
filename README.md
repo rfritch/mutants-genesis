@@ -11,14 +11,20 @@ characters, *Genesis* and *Sega* belong to their owners and are named here only 
 
 ## What is in it
 
-Six heroes with their mutant powers, all eight stages at full length, eight bosses, one or two players (the second may join at any time),
+Six heroes with their mutant powers, all eight stages at full length, eight bosses in the arcade's order, one or two players (the second may join at any time),
 continues, title, hero select and ending, and the arcade's own songs.
+
+Read from the arcade's program rather than made up: the colour every character wears, who comes when and how many, the strength of
+soldiers and bosses, what a mutant power costs, and what can be picked up. With one player nothing can: the arcade only sends the few soldiers
+who carry health or a power when two or more play.
 
 What the arcade has and this doesn't:
 
 - Two players instead of up to six, at most five enemies at a time, four kinds of soldier.
-- About 60 colours at once. The three enemy types of a stage share 15, so some look different; so does player 2.
-- Enemy behaviour, damage and where enemies appear were written for this version. They are not the arcade's rules.
+- About 60 colours at once. A boss has 13 to himself, the two kinds of soldier in a stage share 13, and so does player 2 with them.
+- Gun turrets, wasps, plants, slime, bats, fish and the two bosses halfway through stages 3 and 4. Where the arcade sends a third kind of
+  soldier, one of the stage's two takes his place.
+- How enemies move and fight, how much a blow takes, and the score were written for this version. They are not the arcade's rules.
 - About a fifth of the drum hits and a quarter of the sampled instrument notes are left out; samples play at 11 kHz.
 
 ## Build
@@ -45,7 +51,7 @@ Tested in PicoDrive; a short look in BlastEm. **Never tried on a real console**,
 | D-pad | Walk |
 | B | Attack: three blows in a row; in the air a kick |
 | C | Jump |
-| A | Mutant power: costs an orb, or health when none is left. On the title: pick the first stage |
+| A | Mutant power: costs one of the blue balls, or three tenths of the health bar when none is left. On the title: pick the first stage |
 | Start | Start, pause, join as second player |
 
 One player: full speed nearly always. Two players: a few frames are lost, about 3 in 100 in the worst stage.
@@ -56,7 +62,10 @@ One player: full speed nearly always. Two players: a few frames are lost, about 
   The converter works out in advance when each tile comes and goes. That way a stage can use over 2,000 different tiles although
   fewer than 1,000 fit at a time.
 - **Sprites:** animations follow the arcade's own scripts. Pictures are copied to video memory when they are needed.
-- **Colours:** the enemies of a stage share one palette made for exactly those three. The status bar has colours of its own, switched
+- **Enemies:** `convert_waves.py` reads the arcade's lists of who appears where, for one and for two players, and fits the distances to the
+  length of the stages here.
+- **Colours:** the two kinds of soldier of a stage share one palette. A boss fights alone, so the palette is swapped for his own. Where two
+  stages have the same soldiers in different colours, the pictures are stored once and arranged so that both sets of colours fit. The status bar has colours of its own, switched
   while the picture is being drawn.
 - **Music:** `soundlog.c` runs the arcade's sound program and records what it tells its two sound chips. The synthesizer part goes to five
   FM voices. Drums and sampled instruments are played by the Z80, which mixes four streams at 11 kHz.
