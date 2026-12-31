@@ -46,12 +46,14 @@ static void start_stage(uint8_t stage) {
     g_game.screen_shake = 0;
     g_game.flash_frames = 0;
     g_game.cam_x = (stage == 7) ? 96 : 0;
+    g_game.stage_wA_tiles = ((const uint16_t *)(STAGE_ADDRS[stage] + 64))[0];
+    g_game.start_x = floor_from(g_game.cam_x + 64, 172);
     for (int i = 0; i < MAX_PLAYERS; i++) {
         Player *p = &g_players[i];
         if (!p->active) continue;
         uint32_t score = p->score;
         uint8_t lives = p->lives, powers = p->powers;
-        combat_init_player(i, p->hero_id, g_game.cam_x + 64 + i * 24, 172 + i * 24);
+        combat_init_player(i, p->hero_id, g_game.start_x + i * 24, 172 + i * 24);
         p->score = score;
         p->lives = lives;
         p->powers = powers;

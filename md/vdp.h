@@ -91,9 +91,12 @@ static inline void z80_bus_unlock(void) {
     Z80_BUSREQ = 0x0000;
 }
 
+/* 1: the Z80 is to leave the cartridge alone. It may still be busy there for a while (ZBUSY) */
+#define ZDMA  Z80_RAM[0x1F01]
+#define ZBUSY Z80_RAM[0x1F02]
 static inline void z80_dma_flag(uint8_t on) {
     z80_bus_lock();
-    Z80_RAM[0x1F01] = on;
+    ZDMA = on;
     z80_bus_unlock();
 }
 
@@ -199,8 +202,10 @@ static inline void vdp_set_scroll(int16_t scroll_a_x, int16_t scroll_b_x, int16_
     VDP_DATA = (uint16_t)scroll_b_y;
 }
 
+/* The Z80 is kept off the bus meanwhile: on some consoles its accesses disturb what is read here */
 static uint16_t joy_read_port(volatile uint8_t *port) {
     uint8_t hi, lo;
+    z80_bus_lock();
     *port = 0x40;
     __asm__ volatile("nop\nnop\nnop\nnop");
     hi = *port;
@@ -208,6 +213,7 @@ static uint16_t joy_read_port(volatile uint8_t *port) {
     __asm__ volatile("nop\nnop\nnop\nnop");
     lo = *port;
     *port = 0x40;
+    z80_bus_unlock();
 
     uint16_t btns = 0;
     if (!(hi & 0x01)) btns |= BTN_UP;

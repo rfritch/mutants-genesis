@@ -44,7 +44,9 @@ def bot(e, f, i=0):
         if e.get('e', 'active', k) and e.get('e', 'state', k) not in (7, 8):
             dx, dy = e.get('e', 'x', k) - px, e.get('e', 'y', k) - py
             if best is None or abs(dx) + abs(dy) < abs(best[0]) + abs(best[1]): best = dx, dy
-    if best is None: return 'RIGHT'
+    if best is None:            # something in the way: round it
+        stuck, was = e.__dict__.setdefault('stuck', {}).get(i, (0, None)); stuck = stuck + 1 if px == was else 0; e.stuck[i] = stuck, px
+        return 'RIGHT' if stuck < 30 else 'RIGHT DOWN' if stuck // 45 % 2 else 'RIGHT UP'
     dx, dy = best; out = []
     if abs(dy) > 5: out.append('DOWN' if dy > 0 else 'UP')
     if abs(dx) > 44 or (dx < 0) != bool(e.get('p', 'facing_left', i)): out.append('RIGHT' if dx > 0 else 'LEFT')

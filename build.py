@@ -11,9 +11,11 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
-import numpy as np
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "tools"))
+import preflight
+
 BUILD = ROOT / "build"
 OUT = ROOT / "output" / "mutants.md"
 
@@ -28,12 +30,22 @@ DATA_BASE = 0x020000  # Reserve 128 KB (0x000200..0x01FFFF) for 68k code + rodat
 
 
 def run(*cmd):
-    r = subprocess.run([str(c) for c in cmd], cwd=ROOT, capture_output=True, text=True)
-    out = (r.stdout + r.stderr).strip()
-    if out:
-        print(out)
-    if r.returncode != 0:
-        sys.exit(f"Build step failed ({r.returncode}): {' '.join(map(str, cmd[:4]))}")
+    """One step; what it says appears at once and is kept in build/log.txt"""
+    what = " ".join(Path(str(c)).name if i < 2 else str(c) for i, c in enumerate(cmd[:4]))
+    if str(cmd[0]) == sys.executable:
+        print(f"--- {what}", flush=True)
+        cmd = (cmd[0], "-u", *cmd[1:])
+    p = subprocess.Popen([str(c) for c in cmd], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    with open(BUILD / "log.txt", "a", encoding="utf-8") as log:
+        log.write(f"--- {what}\n")
+        for line in p.stdout:
+            print(line.encode(sys.stdout.encoding or "ascii", "replace").decode(sys.stdout.encoding or "ascii"), end="", flush=True)
+            log.write(line)
+        code = p.wait()
+        if code:
+            log.write(f"failed ({code})\n")
+            sys.exit(f"This step of the build failed ({code}): {what}\nWhat it said is above and in {BUILD / 'log.txt'}")
 
 
 def main():
@@ -46,12 +58,20 @@ def main():
         if not Path(files[0]).is_file():
             sys.exit(f"Not found: {files[0]}")
         os.environ["XMEN_ZIP"] = str(Path(files[0]).resolve())
+    cc = tool("gcc")
+    oc = tool("objcopy")
+    preflight.check((cc, oc))
+    (BUILD / "log.txt").write_text("")
+    import numpy as np
+    import z80driver
     if rebuild_assets or not (BUILD / "stages_meta.json").exists():
         run(sys.executable, "tools/convert_stages.py")
     if rebuild_assets or not (BUILD / "sprites_meta.json").exists():
         run(sys.executable, "tools/convert_sprites.py")
     if rebuild_assets or not (BUILD / "waves.json").exists():
         run(sys.executable, "tools/convert_waves.py")
+    if rebuild_assets or not (BUILD / "floor.bin").exists():
+        run(sys.executable, "tools/convert_floor.py")
     if rebuild_assets or not (BUILD / "audio_meta.json").exists():
         run(sys.executable, "tools/convert_audio.py")
     if not (BUILD / "scenes/c7.npz").exists():
@@ -64,6 +84,8 @@ def main():
     audio_meta = json.loads((BUILD / "audio_meta.json").read_text())
 
     scenes_meta = json.loads((BUILD / "scenes_meta.json").read_text())
+
+    (BUILD / "z80_pcm.bin").write_bytes(z80driver.build())      # always: it has to go with md/audio.c
 
     # Pack all binary assets into the ROM starting at DATA_BASE
     rom = bytearray(b"\xFF" * ROM_SIZE)
@@ -100,6 +122,7 @@ def main():
     for i in range(8):
         addr = put_asset(f"STAGE_{i+1}", (BUILD / f"stage_{i+1}.bin").read_bytes(), 32)
         stage_addrs.append(addr)
+    put_asset("STAGE_FLOOR", (BUILD / "floor.bin").read_bytes(), 16)
 
     # While a scene plays, other pages are switched in at 0x300000: whatever it needs must lie below
     heroes = 1 + max(sf + nf - 1 for h in sprites_meta["hero_anim_map"] for sf, nf, _ in h)
@@ -212,8 +235,6 @@ def main():
 """
     )
 
-    cc = tool("gcc")
-    oc = tool("objcopy")
     cflags = [
         "-m68000", "-O3", "-mshort", "-fomit-frame-pointer",
         "-ffreestanding", "-std=gnu99", "-Wall", "-Wextra",
@@ -253,4 +274,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    preflight.guarded(main)

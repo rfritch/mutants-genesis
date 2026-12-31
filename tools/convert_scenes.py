@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from convert_audio import host_gcc
+from convert_audio import compile_host
 from xmen_rom import XMenROM, XOFF, YOFF, md_to_rgb888
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -687,8 +687,7 @@ def packer():
     import os
     lib = BUILD / ("scenelz.dll" if os.name == "nt" else "scenelz.so"); src = ROOT / "tools/scenelz.c"
     if not lib.exists() or lib.stat().st_mtime < src.stat().st_mtime:
-        gcc = host_gcc(); env = dict(os.environ, PATH=str(Path(gcc).parent) + os.pathsep + os.environ["PATH"])
-        subprocess.run([gcc, "-O2", "-shared", "-static-libgcc", "-o", str(lib), str(src)], check=True, env=env)
+        compile_host("-shared", "-fPIC", "-static-libgcc", "-o", lib, src)
     l = ctypes.CDLL(str(lib)); l.lz_pack.restype = ctypes.c_int
     return l
 

@@ -49,8 +49,8 @@ class Arcade:
 
 
 def build():
-    from convert_audio import host_gcc
-    subprocess.run([host_gcc(), '-O2', '-shared', '-fPIC', '-o', str(LIB), str(ROOT / 'tools/arcade68k.c')], check=True)
+    from convert_audio import compile_host
+    compile_host('-shared', '-fPIC', '-o', LIB, ROOT / 'tools/arcade68k.c')
 
 
 def program():

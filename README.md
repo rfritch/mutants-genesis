@@ -5,7 +5,7 @@ into a playable beat 'em up. No add-on and no extra processor, but the game is 6
 cartridge (or flash cartridge, or emulator) must be able to switch 512 KB pages the way Sega's own 5 MB *Super Street Fighter II* did.
 
 **No game files are included.** This repository holds only the engine and the tools. Graphics, stages, sound and music come from your own
-`xmen.zip` when you build. Please do not post built games here.
+MAME files when you build. Please do not post built games here.
 
 This is an unofficial, non-commercial fan project. It is not made, approved or supported by Konami, Marvel or Sega. *X-Men* and its
 characters, *Genesis* and *Sega* belong to their owners and are named here only to say what the software reads and runs on.
@@ -40,21 +40,31 @@ The ones you notice first:
 
 You need:
 
-- `xmen.zip`, the set with the files `065-eba04.10d` and `065-eba05.10f`. Only this one has been tried
+- the arcade files of **X-Men (4 Players ver EBA)**, which MAME calls `xmene`. MAME usually splits it: `xmene.zip` holds only the two
+  program files `065-eba04.10d` and `065-eba05.10f`, and the ten others (`065-a01.6f` to `065-a12.1h`) are in the main set, `xmen.zip`.
+  Put both zips in one folder and name either of them, or use one zip that holds all twelve files. The other versions' program files won't do
 - Python 3 with `numpy` and `Pillow`
 - `m68k-elf-gcc` on the PATH, or its folder in the environment variable `GCC_BIN`
-- a C compiler for your own computer (`gcc` or `clang`): it builds the small program that runs the arcade's sound code
+- a second C compiler, for your own computer (`gcc` or `clang`, 64-bit like your Python): it builds the small programs that run the arcade's own code
 
 ```
 python build.py path/to/xmen.zip
 ```
+
+Before it starts, the build checks all of this and lists everything that is missing, arcade files by name. What the steps say is also kept in
+`build/log.txt`. If you start it with a double click, the window stays open at the end.
 
 The first build also plays the arcade's program through every stage to record its story scenes, which takes about a minute.
 The game is written to `output/mutants.md`. It has been built on Windows only.
 
 ## Play
 
-Tested in PicoDrive; a short look in BlastEm, which shows the intro and title correctly. **Never tried on a real console**, and the sound mix has only been measured, not judged by ear.
+Tested in PicoDrive; a short look in BlastEm, which shows the intro correctly.
+
+**Real hardware:** players report that the first version ran on an Analogue Mega SG, with some distortion in the sound, and that it started on a
+Sega Nomad but showed glitches and froze during play. Since then the likely causes have been removed: the Z80 could read the cartridge while the video chip was
+being loaded from memory, its timing left out the extra time that cartridge reads take, and it was stopped too long at a stretch. No emulator
+used here shows these faults, so **whether they are gone on a real console is not known yet**. Reports are welcome: console, cartridge, stage, and what was on the screen.
 
 | Button | Action |
 |---|---|
@@ -98,7 +108,8 @@ One player: full speed nearly always. Two players: 2 to 3 frames in 100 are lost
 |---|---|
 | `md/` | Genesis program: `main.c` loop and menus, `combat.c` players, `enemies.c`, `render.c` picture, `audio.c` songs and effects, `start.s` |
 | `tools/xmen_rom.py` | reads the arcade files |
-| `tools/convert_*.py` | stages, sprites, story scenes, sound |
+| `tools/convert_*.py` | stages and their floor maps, sprites, story scenes, sound |
+| `tools/preflight.py` | checks before a build that everything it needs is there |
 | `tools/z80driver.py` | the Z80's program and its small assembler |
 
 ## Tests

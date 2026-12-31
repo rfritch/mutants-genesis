@@ -1,6 +1,6 @@
 # What still differs from the arcade
 
-The aim is a game that matches the arcade one to one. This is everything known to be different, as of 29 December 2026.
+The aim is a game that matches the arcade one to one. This is everything known to be different, as of 31 December 2026.
 The numbers come from the build tools and from `tools/arcade.py`, which runs the arcade's own program next to this one.
 
 How to read the marks:
@@ -31,6 +31,7 @@ How to read the marks:
 | Flames, Monolith's magic, what the big Sentinel leaves behind | drawn for each | the common explosion | To do |
 | Two animation pictures, one of Colossus's power and one of the heavy Sentinel falling | there | left out: too large to load in time | Console limit |
 | Status bar | two to six players | redrawn for two players | Console limit |
+| Shape of the picture | 288 pixels fill the width of the screen | the same 288 with a black border: the Genesis shows 256 or 320 across. On a television everything is about a tenth narrower | Console limit |
 | Hero's name over him at the start of a stage | there | missing | To do |
 
 ## Fighting
@@ -60,6 +61,10 @@ their first blow can't be compared.
 | Pyro | strikes half the time | nearly three quarters of the time | To do |
 | Hovering soldier | mostly hangs in the air | moves about most of the time | To do |
 | Wendigo's and Monolith's entrance | ends in a way never seen in the tests | they leap in from the edge of the screen | Unsure |
+| Low rocks | one can jump onto them | they are in the way like walls | To do |
+| Start of stages 1 to 4 | some way into the stage | at its very beginning, 350 to 990 pixels earlier | To do |
+| Stairs across stage 2 | the way ends there | one walks past in front of them | On purpose |
+| Edge of the pit in the second part of stage 5 | from the floor map | set by hand | To do |
 | Reach of one or two of Cyclops's blows | not measured | estimated | Unsure |
 | Dazzler's throw | hardly ever happens | never happens | To do |
 | Score | Konami's points | points made up for this version | To do |
@@ -85,10 +90,12 @@ their first blow can't be compared.
 
 ## Not known
 
-The game has never run on a real Genesis, only in emulators (PicoDrive; BlastEm for a short look).
+Whether it runs through on a real console. The first version did on an Analogue Mega SG, with some distortion in the sound, and froze on a Sega
+Nomad. The likely causes have been removed since, but emulators (PicoDrive; BlastEm for a short look) don't show these faults, and nobody has
+tried the new version on a console yet.
 
 ## The same as the arcade
 
 Story scenes, their timing and speech, length and order of the stages, who appears when, the bosses and their order, health, guard, damage, mutant powers and what they
-cost, walking and jumping speed, combos, sound effects and which move makes them. These were read from the arcade's program or recorded from it.
+cost, walking and jumping speed, walls and obstacles, combos, sound effects and which move makes them. These were read from the arcade's program or recorded from it.
 Colours, voices and numbers of enemies are the exceptions listed above.

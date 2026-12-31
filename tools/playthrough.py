@@ -26,7 +26,7 @@ class Bot:
     def __init__(self, e, hero, seed):
         self.e, self.hero, self.r = e, hero, random.Random(seed)
         self.cool = self.jump_dir = 0
-        self.last, self.side = set(), 7
+        self.last, self.side, self.stuck, self.was = set(), 7, 0, 0
 
     def tap(self, k):
         """A button only counts when it was up the frame before."""
@@ -73,7 +73,8 @@ class Bot:
             if abs(sx - x) > 6: out.add('RIGHT' if sx > x else 'LEFT')
             if abs(sy - y) > 5: out.add('DOWN' if sy > y else 'UP')
             if out: return out
-        if not up: return set() if foes else {'RIGHT'}
+        self.stuck = self.stuck + 1 if x == self.was and not foes else 0; self.was = x
+        if not up: return set() if foes else {'RIGHT'} if self.stuck < 30 else {'RIGHT', 'DOWN' if self.stuck // 45 % 2 else 'UP'}     # round what is in the way
 
         # the nearest one, the lane counting double. Blows reach 8 lanes, most of theirs start within 6: hit from beside their lane
         f = min(up, key=lambda f: abs(f[0] - x) + 2 * abs(f[1] - y) + (0 if cam < f[0] < cam + 320 else 60))
@@ -183,6 +184,6 @@ if __name__ == '__main__':
     ap.add_argument('--record'); ap.add_argument('--search', type=int)
     a = ap.parse_args()
     if a.search:
-        with ProcessPoolExecutor(8) as ex: res = list(ex.map(job, [(h, s) for s in range(a.search) for h in range(6)]))
+        with ProcessPoolExecutor(12) as ex: res = list(ex.map(job, [(h, s) for s in range(a.search) for h in range(6)]))
         for o in sorted(res, key=lambda o: (not o['done'], o['continues'], o['deaths'], o['damage'])): print(line(o))
     else: print(line(play(a.hero, a.seed, a.record, True)))

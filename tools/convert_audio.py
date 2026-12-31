@@ -5,6 +5,7 @@ to its two sound chips. The YM2151 part (five voices) becomes YM2612 register wr
 the three music streams of the Genesis driver (see z80driver.py): one for drums, two for instruments that need any pitch."""
 import json
 import math
+import os
 import shutil
 import struct
 import subprocess
@@ -147,14 +148,23 @@ class Bank:
 def host_gcc():
     for c in (shutil.which("gcc"), shutil.which("clang"),):
         if c and Path(c).exists(): return c
-    raise SystemExit("A C compiler for this computer is needed to run the arcade's sound program (gcc)")
+    raise SystemExit("A C compiler for this computer was not found (gcc or clang on the PATH). It is needed besides the Genesis compiler:\n"
+                     "it builds the small programs that run the arcade's own code. On Windows for example w64devkit or MinGW-w64, 64-bit.")
+
+
+def compile_host(*args):
+    """Compiles something for this computer. The compiler's own folder goes on the PATH: on Windows it needs its libraries from there."""
+    gcc = host_gcc()
+    r = subprocess.run([gcc, "-O2", "-w", *map(str, args)], capture_output=True, text=True, errors="replace",
+                       env=dict(os.environ, PATH=str(Path(gcc).parent) + os.pathsep + os.environ["PATH"]))
+    if r.returncode: raise SystemExit(f"{gcc} failed ({r.returncode}):\n{r.stdout}{r.stderr}")
 
 
 def record(rom):
     LOGS.mkdir(parents=True, exist_ok=True)
     exe = LOGS / "soundlog.exe"
-    subprocess.run([host_gcc(), "-O2", "-w", "-o", str(exe), str(ROOT / "tools/soundlog.c")], check=True)
-    subprocess.run([host_gcc(), "-O2", "-w", "-o", str(LOGS / "ym2151.exe"), str(ROOT / "tools/ym2151.c"), "-lm"], check=True)
+    compile_host("-o", exe, ROOT / "tools/soundlog.c")
+    compile_host("-o", LOGS / "ym2151.exe", ROOT / "tools/ym2151.c", "-lm")
     (LOGS / "z80.bin").write_bytes(rom.z80); (LOGS / "pcm.bin").write_bytes(rom.pcm)
     run = [subprocess.Popen([str(exe), str(LOGS / "z80.bin"), str(LOGS / "pcm.bin"),
                              str(int((2 * loop / FPS if loop else 20) + 40)), str(code), "0", str(LOGS / name)]) for name, code, loop, *_ in SONGS]

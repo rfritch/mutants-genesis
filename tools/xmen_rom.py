@@ -31,12 +31,63 @@ STAGE_INFO = [
 HERO_NAMES = ["CYCLOPS", "COLOSSUS", "WOLVERINE", "STORM", "NIGHTCRAWLER", "DAZZLER"]
 
 
+# Every file that is read: name, size, CRC-32. MAME keeps the two of the program (version EBA, set "xmene") apart from the others,
+# which belong to the main set "xmen"
+FILES = {
+    "065-eba04.10d": (0x20000, 0x3588C5EC), "065-eba05.10f": (0x20000, 0x79CE32F8), "065-a02.9d": (0x40000, 0xB31DC44C),
+    "065-a03.9f": (0x40000, 0x13842FE6), "065-a01.6f": (0x20000, 0x147D3A4D), "065-a06.1f": (0x200000, 0x5ADBCEE0),
+    "065-a07.16l": (0x100000, 0xC5DC8FC4), "065-a08.15l": (0x100000, 0x6B649ACA), "065-a09.2h": (0x100000, 0xEA05D52F),
+    "065-a10.2l": (0x100000, 0x96B91802), "065-a11.1l": (0x100000, 0x46DA948E), "065-a12.1h": (0x100000, 0x321ED07A),
+}
+
+
+def find_files(zip_path=DEFAULT_ZIP):
+    """name -> (zip, member), whatever the files are called and in whatever folder of the zip they are. What the given zip lacks
+    is looked for in xmene.zip and xmen.zip beside it. Ends with a list if anything is missing."""
+    zip_path = Path(zip_path)
+    if not zip_path.is_file():
+        sys.exit(f"Your copy of the arcade files was not found: {zip_path} (see README)")
+    zips = [zip_path] + [p for p in (zip_path.with_name("xmene.zip"), zip_path.with_name("xmen.zip")) if p.is_file() and not p.samefile(zip_path)]
+    found, wrong, others = {}, {}, set()
+    for p in zips:
+        try:
+            with zipfile.ZipFile(p) as z:
+                members = z.infolist()
+        except zipfile.BadZipFile:
+            sys.exit(f"Not a zip file, or damaged: {p}")
+        for m in members:
+            base = m.filename.replace("\\", "/").split("/")[-1].lower()
+            for name, (size, crc) in FILES.items():
+                if (m.file_size, m.CRC) == (size, crc):
+                    found.setdefault(name, (p, m.filename))
+                elif base == name:
+                    wrong[name] = f"{base} in {p.name} is another version or damaged (CRC {m.CRC:08x}, needed {crc:08x})"
+            if base.endswith((".10d", ".10f")) and base not in FILES:
+                others.add(base)
+    missing = [n for n in FILES if n not in found]
+    if missing:
+        text = f"Arcade files are missing. Looked in: {', '.join(str(p) for p in zips)}\n"
+        text += "".join(f"    {n:14} {wrong.get(n, 'not found')}\n" for n in missing)
+        if any("eba" in n for n in missing):
+            text += "The program files must be those of \"X-Men (4 Players ver EBA)\", which MAME calls xmene."
+            text += f" This zip has another version's: {', '.join(sorted(others))}.\n" if others else "\n"
+        if any("eba" not in n for n in missing):
+            text += "MAME's xmene.zip holds only the two program files; the others are in xmen.zip.\n"
+        sys.exit(text + "Put xmene.zip and xmen.zip in one folder and give either of them, or give one zip that holds all twelve files.")
+    return found
+
+
+class Files:
+    def __init__(self, found): self.found, self.zips = found, {p: zipfile.ZipFile(p) for p, _ in found.values()}
+    def __enter__(self): return self
+    def __exit__(self, *_): [z.close() for z in self.zips.values()]
+    def read(self, name): p, member = self.found[name]; return self.zips[p].read(member)
+
+
 class XMenROM:
     def __init__(self, zip_path=DEFAULT_ZIP):
         self.zip_path = Path(zip_path)
-        if not self.zip_path.is_file():
-            sys.exit(f"Your copy of the arcade files was not found: {self.zip_path} (see README)")
-        with zipfile.ZipFile(self.zip_path) as z:
+        with Files(find_files(self.zip_path)) as z:
             # 1MB 68000 address space: 0x000000-0x03FFFF = eba04/eba05, 0x080000-0x0FFFFF = a02/a03
             e4, e5 = z.read("065-eba04.10d"), z.read("065-eba05.10f")
             a2, a3 = z.read("065-a02.9d"), z.read("065-a03.9f")

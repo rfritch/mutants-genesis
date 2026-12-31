@@ -3,17 +3,20 @@
 It sends one sample to the DAC every 325 cycles (11,014 Hz) from a 256-byte ring buffer, and between two samples it either
   - copies one YM2612 register write that the 68000 left in a queue, or
   - mixes the next 16 samples of up to four streams into the ring: drums, two instruments with free pitch, sound effects.
-The ring holds about 20 ms, so that the Z80 can stay away from the cartridge while the 68000 runs DMA.
+The ring holds about 20 ms, so that the Z80 can stay away from the cartridge while the 68000 runs DMA. It must: on the console a Z80 that
+reads the cartridge during DMA can spoil what the DMA reads and even the 68000's RAM. The 68000 raises the DMA flag; the Z80 says with
+"at the cartridge" whether it is still busy there (render_commit in render.c looks at it).
+Every byte from the cartridge costs the Z80 2 to 4 cycles more than from its own RAM (ROM_WAIT).
 
 Z80 RAM:  1C00 register queue, 4 bytes each: port (0 or 2), register, value, -     1D00 ring buffer
-  1F00 queue write position   1F01 DMA flag   1F04-1F07 "new sample" flags   1F08 + 8*n new sample for stream n
+  1F00 queue write position   1F01 DMA flag   1F02 at the cartridge   1F04-1F07 "new sample" flags   1F08 + 8*n new sample for stream n
        (bank, pointer, blocks of 16 samples, step fraction, step; on the effects stream a step of 0 means half speed)
   1F40 + 8*n playing   1F60 1F61 step remainders   1F62 ring write pointer   1F64 queue read pointer   1F70 silence"""
 
-PERIOD, OUT_T = 325, 26
+PERIOD, OUT_T, ROM_WAIT = 325, 26, 3
 RATE = 3579545 / PERIOD
 QUEUE, RING, V = 0x1C00, 0x1D00, 0x1F00
-QWR, DMAF, FLAG, NEW, CUR, ACC, WP, QRD, SIL = V, V + 1, V + 4, V + 8, V + 0x40, V + 0x60, V + 0x62, V + 0x64, V + 0x70
+QWR, DMAF, BUSY, FLAG, NEW, CUR, ACC, WP, QRD, SIL = V, V + 1, V + 2, V + 4, V + 8, V + 0x40, V + 0x60, V + 0x62, V + 0x64, V + 0x70
 
 
 class Asm:
@@ -130,9 +133,10 @@ def build():
     # ---- the next 16 samples. Drums fill the ring (unsigned), the others are added to it (signed)
     J = 20
     a.label("PROD", 10)
+    i(7, 0x3E, 1); st_a(BUSY); ld_a(DMAF); i(4, 0xB7); i(10, 0xC2, "AWAY"); away = a.t      # say so first, then look: no gap between
     alive(0, "DSIL"); t0 = a.t
     begin(0); pointers(0)
-    for _ in range(16): a.safe(16); i(16, 0xED, 0xA0)
+    for _ in range(16): a.safe(16 + ROM_WAIT); i(16 + ROM_WAIT, 0xED, 0xA0)
     a.safe(16); st_hl(CUR + 1); a.join(J); a.t = 0; i(10, 0xC3, "DJ")
     a.label("DSIL", t0)
     i(10, 0x21, SIL & 255, 0x1F); i(20, 0xED, 0x5B, WP)
@@ -150,8 +154,8 @@ def build():
         a.safe(17); ld_a(ACC + n - 1); i(4, 0x4F)
         pointers(n)
         for _ in range(16):
-            a.safe(68)
-            i(7, 0x1A); i(7, 0x86); i(7, 0x12); i(4, 0x1C)           # ring += sample
+            a.safe(68 + ROM_WAIT)
+            i(7, 0x1A); i(7 + ROM_WAIT, 0x86); i(7, 0x12); i(4, 0x1C)           # ring += sample
             i(4, 0x79); i(4, 0x80); i(4, 0x4F)                       # pointer += step
             i(4, 0x7D); i(8, 0xDD, 0x8C); i(4, 0x6F); i(4, 0x7C); i(7, 0xCE, 0); i(4, 0x67)
         a.safe(33); i(4, 0x79); st_a(ACC + n - 1); st_hl(CUR + 8 * n + 1)
@@ -161,16 +165,18 @@ def build():
     alive(3, "E3"); t = a.t
     begin(3); pointers(3)
     a.safe(27); ld_a(CUR + 30); i(4, 0xB7); i(10, 0xCA, "HALF"); half = a.t
-    for _ in range(16): a.safe(31); i(7, 0x1A); i(7, 0x86); i(7, 0x12); i(4, 0x1C); i(6, 0x23)
+    for _ in range(16): a.safe(31 + ROM_WAIT); i(7, 0x1A); i(7 + ROM_WAIT, 0x86); i(7, 0x12); i(4, 0x1C); i(6, 0x23)
     a.safe(16); st_hl(CUR + 25)
     a.join(t); a.label("E3", t)
     e3 = a.t
+    a.safe(17); i(4, 0xAF); st_a(BUSY)
     a.safe(33); ld_a(WP); i(7, 0xC6, 16); st_a(WP)
     a.out(); a.pad(E0 - 10); i(10, 0xC3, "SLOT")
+    a.label("AWAY", away); i(4, 0xAF); st_a(BUSY); a.out(); a.pad(E0 - 10); i(10, 0xC3, "SLOT")
     a.label("LATE", late); a.pad(e2 - 10 - late); i(10, 0xC3, "E2")
     a.label("HALF", half)                       # step 0: every sample counts twice (deep effects, stored at half the rate)
     for _ in range(8):
-        for _ in range(2): a.safe(25); i(7, 0x1A); i(7, 0x86); i(7, 0x12); i(4, 0x1C)
+        for _ in range(2): a.safe(25 + ROM_WAIT); i(7, 0x1A); i(7 + ROM_WAIT, 0x86); i(7, 0x12); i(4, 0x1C)
         a.safe(6); i(6, 0x23)
     a.safe(16); st_hl(CUR + 25)
     a.join(e3 - 10); i(10, 0xC3, "E3")

@@ -140,22 +140,31 @@ void audio_update(void) {
     if (taken) taken--;
     for (n = (n > 3) ? 1 : n; n; n--) bgm_step();
 
+    /* While the 68000 is in its RAM the Z80 stands still and with it the sample output: many short stops, not one long one */
     z80_bus_lock();
-    uint8_t w = ZQWR, room = (uint8_t)(ZQRD - w - 4) >> 2;
+    uint8_t w = ZQWR, r = ZQRD;
+    z80_bus_unlock();
+    uint8_t room = (uint8_t)(r - w - 4) >> 2;
     while (fifo_out != fifo_in && room) {
         volatile uint8_t *q = ZQUEUE + w;
-        q[0] = fifo[fifo_out].port; q[1] = fifo[fifo_out].reg; q[2] = fifo[fifo_out].val;
+        uint8_t port = fifo[fifo_out].port, reg = fifo[fifo_out].reg, val = fifo[fifo_out].val;
         w += 4; room--;
         fifo_out = (fifo_out + 1) & (FIFO - 1);
+        z80_bus_lock();
+        *q++ = port; *q++ = reg; *q = val;
+        ZQWR = w;
+        z80_bus_unlock();
     }
-    ZQWR = w;
     for (int s = 0; s < 4; s++) if (note[s]) {
         const uint8_t *e = (const uint8_t *)(SND_TABLE_ADDR + (uint32_t)(note[s] - 1) * 8);
-        volatile uint8_t *d = ZNEW + s * 8;
-        d[0] = (uint8_t)((e[0] & 0x80) ? (e[0] & 0x7F) + (0x300000UL >> 15) : e[0] + (PCM_BANK_ADDR >> 15));     /* 0x80: see BANK_300000 */
-        d[1] = e[2]; d[2] = e[3]; d[3] = e[4]; d[4] = e[5]; d[5] = e[6]; d[6] = e[7];
-        ZFLAG[s] = 1;
+        volatile uint8_t *d = ZNEW + s * 8, *flag = ZFLAG + s;
+        uint8_t bank = (uint8_t)((e[0] & 0x80) ? (e[0] & 0x7F) + (0x300000UL >> 15) : e[0] + (PCM_BANK_ADDR >> 15));     /* 0x80: see BANK_300000 */
+        e += 2;
+        z80_bus_lock();
+        *d++ = bank;
+        *d++ = *e++; *d++ = *e++; *d++ = *e++; *d++ = *e++; *d++ = *e++; *d = *e;
+        *flag = 1;
+        z80_bus_unlock();
         note[s] = 0;
     }
-    z80_bus_unlock();
 }

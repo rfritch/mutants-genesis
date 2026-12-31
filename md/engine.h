@@ -231,6 +231,7 @@ typedef struct {
     uint16_t stage_wA_tiles;
     uint16_t stage_wB_tiles;
     int16_t  cam_x;         /* Camera left X in world pixels */
+    int16_t  start_x;       /* where the first player begins the stage */
     int16_t  cam_lock_x;    /* Max camera X allowed until current wave is cleared! */
     uint8_t  continue_sec;
     uint8_t  sel_p1;        /* Character Select cursor P1 (0..5) */
@@ -278,6 +279,8 @@ void combat_damage_player(int p_idx, uint8_t bar, uint8_t guard, int dir);
 FxObj *spawn_fx(uint8_t kind, uint8_t fx_id, uint8_t owner, int16_t x, int16_t y, int16_t z,
                 int16_t vx, int16_t vy, uint8_t dmg, uint8_t timer, uint8_t left);
 void lane_clamp(int16_t x, int16_t *y);
+int  on_floor(int16_t x, int16_t y);
+int16_t floor_from(int16_t x, int16_t y);
 int  anim_step(const AnimDef *ad, uint8_t *idx, uint8_t *timer, int loop);
 
 void enemies_init_stage(uint8_t stage_idx);

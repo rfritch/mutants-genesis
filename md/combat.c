@@ -84,30 +84,35 @@ static void player_set_state(Player *p, uint8_t st) {
     p->cur_fid = ad->start_fid;
 }
 
-/* ---- where one can stand: holes, lava and rocks in the floor, per stage: x from, x to, lane from, lane to */
-typedef struct { uint8_t stage; int16_t x0, x1, y0, y1; } LaneZone;
-static const LaneZone ZONES[] = {
-    { 4,  470,  750, LANE_Y_MIN, 178 },     /* pit in the sand */
-    { 4,  880,  985, 182, LANE_Y_MAX },     /* boulders */
-    { 4, 1270, 1345, 182, LANE_Y_MAX },
-    { 4, 1460, 1670, LANE_Y_MIN, 204 },     /* edge of the second pit */
-    { 5,  820, 1140, LANE_Y_MIN, 184 },     /* lava */
-    { 5, 1090, 1230, 156, LANE_Y_MAX },     /* rubble at the wall */
-};
+/* ---- where one can stand: the arcade's own floor maps (tools/convert_floor.py). For every 8 pixels the first and the last lane;
+ * first > last = nowhere. The stage begins and ends with its first and last column */
+static const uint8_t *floor_at(int16_t x) {
+    const uint16_t *at = (const uint16_t *)STAGE_FLOOR_ADDR;
+    int16_t last = (int16_t)(g_game.stage_wA_tiles - 1), c = (int16_t)(x >> 3);
+    if (c < 0) c = 0;
+    if (c > last) c = last;
+    return (const uint8_t *)(at + 8) + at[g_game.stage] + c * 2;
+}
 
+int on_floor(int16_t x, int16_t y) {
+    const uint8_t *f = floor_at(x);
+    return y >= f[0] && y <= f[1];
+}
+
+/* the first place from x on where one can stand in this lane */
+int16_t floor_from(int16_t x, int16_t y) {
+    for (int i = 0; i < 40 && !on_floor(x, y); i++) x += 8;
+    return x;
+}
+
+/* whoever is inside something is moved out of it sideways, no jump */
 void lane_clamp(int16_t x, int16_t *y) {
-    int16_t lo = LANE_Y_MIN, hi = LANE_Y_MAX;
-    for (unsigned i = 0; i < sizeof ZONES / sizeof ZONES[0]; i++) {
-        const LaneZone *z = &ZONES[i];
-        if (z->stage == g_game.stage && x >= z->x0 && x < z->x1) {
-            if (z->y0 > lo) lo = z->y0;
-            if (z->y1 < hi) hi = z->y1;
-        }
-    }
+    const uint8_t *f = floor_at(x);
     if (*y < LANE_Y_MIN) *y = LANE_Y_MIN;
     if (*y > LANE_Y_MAX) *y = LANE_Y_MAX;
-    if (*y < lo) *y = (*y + 4 > lo) ? lo : *y + 4;      /* slide around the edge, no jump */
-    if (*y > hi) *y = (*y - 4 < hi) ? hi : *y - 4;
+    if (f[0] > f[1]) return;
+    if (*y < f[0]) *y = (*y + 4 > f[0]) ? f[0] : *y + 4;
+    if (*y > f[1]) *y = (*y - 4 < f[1]) ? f[1] : *y - 4;
 }
 
 /* ---- effects */
@@ -185,6 +190,7 @@ static void enemy_state(Enemy *e, uint8_t st) {
     e->cur_fid = ad->start_fid;
     e->hit_done = 0;
     e->ai_timer = 0;
+    e->mx = e->my = 0;                          /* he no longer goes where he was going */
 }
 
 /* the sound of a blow that lands depends on the hero and the move, as in the arcade */
@@ -354,10 +360,18 @@ static void power_release(int i) {
 }
 
 /* ---- players */
-static void keep_on_screen(Player *p) {
-    lane_clamp(p->x, &p->y);
+static void keep_on_screen(Player *p, int16_t was_x, int16_t was_y) {
+    if (p->y < LANE_Y_MIN) p->y = LANE_Y_MIN;
+    if (p->y > LANE_Y_MAX) p->y = LANE_Y_MAX;
+    /* walls: he stops there, or goes along them when the pad is held at an angle */
+    if (!on_floor(p->x, p->y) && on_floor(was_x, was_y)) {
+        if (on_floor(p->x, was_y)) p->y = was_y;
+        else if (on_floor(was_x, p->y)) p->x = was_x;
+        else { p->x = was_x; p->y = was_y; }
+    }
     if (p->x < g_game.cam_x + 20)  p->x = g_game.cam_x + 20;
     if (p->x > g_game.cam_x + 300) p->x = g_game.cam_x + 300;
+    lane_clamp(p->x, &p->y);
 }
 
 /* They dive into the stage from the left: g_game.entrance pictures are left */
@@ -367,7 +381,7 @@ void combat_entrance(void) {
         Player *p = &g_players[i];
         if (!p->active) continue;
         if (n && p->state != HANIM_FLY) player_set_state(p, HANIM_FLY);
-        p->x = g_game.cam_x + 64 + i * 24 - n * 5;
+        p->x = g_game.start_x + i * 24 - n * 5;
         p->z = n * 4 > 8 ? n * 4 - 8 : 0;
         if (!n) player_set_state(p, HANIM_IDLE);
         else anim_step(&HERO_ANIM_TABLE[p->hero_id][HANIM_FLY], &p->anim_idx, &p->anim_timer, 0);
@@ -486,6 +500,7 @@ static void player_update(int i) {
     uint16_t pad  = i ? g_game.pad2 : g_game.pad1;
     uint16_t trig = i ? g_game.pad2_trig : g_game.pad1_trig;
     const AnimDef *ad = pictures(p);
+    int16_t was_x = p->x, was_y = p->y;
 
     if (p->invuln_timer) p->invuln_timer--;
     if (p->safe_timer) p->safe_timer--;
@@ -612,7 +627,7 @@ static void player_update(int i) {
             if (want != p->state) player_set_state(p, want);
         }
     }
-    keep_on_screen(p);
+    keep_on_screen(p, was_x, was_y);
     p->cur_fid = pictures(p)->start_fid + p->anim_idx;
 }
 

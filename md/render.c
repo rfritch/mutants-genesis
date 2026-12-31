@@ -679,12 +679,18 @@ void render_prepare(void) {
     }
 }
 
-uint16_t commit_late;
+uint16_t commit_late, commit_busy;
 static uint16_t sc_ya, sc_yb;       /* a scene's own scrolling; dark = the display is off */
 static uint8_t  scene_dark;
 
 void render_commit(void) {
     __asm__ volatile("move #0x2700, %sr");
+    /* Never DMA while the Z80 reads the cartridge: a console then spoils the data and the RAM it comes from. Normally it was told in
+     * time and has finished; after a long frame it may not have, and is stopped for the duration */
+    z80_bus_lock();
+    ZDMA = 1;
+    uint8_t busy = ZBUSY;
+    if (busy) commit_busy++; else z80_bus_unlock();
     if (dma_n) {
         const DmaCmd *d = dmaq;
         for (uint8_t n = dma_n; n; n--, d++) {
@@ -697,8 +703,8 @@ void render_commit(void) {
     }
     if (scene_on) { vdp_set_vsram_write(0); VDP_DATA = sc_ya; VDP_DATA = sc_yb; }
     else vdp_set_scroll(scroll_ax, scroll_bx, scroll_y, scroll_y);
+    if (busy) { ZDMA = 0; z80_bus_unlock(); } else z80_dma_flag(0);
     __asm__ volatile("move #0x2000, %sr");
-    z80_dma_flag(0);
     if (*(volatile uint8_t *)0xC00008 < 224 && !scene_dark) commit_late++;     /* for tools/check.py: should never happen */
 }
 

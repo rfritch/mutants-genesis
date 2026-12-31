@@ -212,10 +212,25 @@ static void go(Enemy *e, uint8_t a, uint16_t speed) {
 static void other_side(Enemy *e) { e->place = (uint8_t)(e->place >= 6 ? e->place - 6 : e->place + 6); }
 static void stand(Enemy *e, uint8_t wait) { set_state(e, EANIM_IDLE); e->wait = wait; e->hold = 0; }
 
+/* Can one stand beside the player there, near enough to his lane to strike? */
+enum { PLACE_FREE, PLACE_WALL, PLACE_OFF_SCREEN };
+static int beside(const Player *p, int16_t dx) {
+    int16_t x = (int16_t)(p->x + dx), sx = (int16_t)(x - g_game.cam_x);
+    if (sx < 20 || sx > 300) return PLACE_OFF_SCREEN;
+    return on_floor(x, p->y) || on_floor(x, (int16_t)(p->y + 6)) || on_floor(x, (int16_t)(p->y - 6)) ? PLACE_FREE : PLACE_WALL;
+}
+
 /* Which way to his place beside the player: straight in when he is on that side already, else round him, one step behind or
  * in front; and when that has taken him past, a rest and then the other side. */
 static void find_way(Enemy *e, const Player *p, uint16_t speed) {
     int right = e->place < 6;                       /* everything mirrored for those on the left */
+    int here = beside(p, right ? 32 : -32), there = beside(p, right ? -32 : 32);
+    if (e->inside && here == PLACE_WALL && there == PLACE_FREE) {
+        other_side(e);                              /* his place is inside a wall */
+        right = !right;
+        there = here; here = PLACE_FREE;
+    }
+    int only = e->inside && here == PLACE_FREE && there == PLACE_WALL;      /* no use in changing sides: he goes round him */
     int16_t dx = right ? (int16_t)(e->x - p->x) : (int16_t)(p->x - e->x);
     int16_t dy = (int16_t)(e->y - p->y), ty = p->y;
     if (!e->inside) {                               /* first of all onto the screen */
@@ -228,7 +243,7 @@ static void find_way(Enemy *e, const Player *p, uint16_t speed) {
         if (absi(dy) <= 5) { go(e, right ? 128 : 0, speed); return; }
     } else {
         e->facing_left = (uint8_t)!right;
-        if (absi(dy) > 12) ty = (int16_t)(p->y + (dy < 0 ? -24 : 24));
+        if (absi(dy) > 12 || only) ty = (int16_t)(p->y + (dy < 0 ? -24 : 24));
         else if (dx < -32) { other_side(e); stand(e, 22); return; }
         else { go(e, right ? 128 : 0, speed); return; }
     }
@@ -439,6 +454,16 @@ static void magneto_air(Enemy *e, const Player *p) {
     else if ((e->air & 7) == 0) go(e, angle_to((int16_t)(p->x - e->x), (int16_t)(p->y - e->y)), 90);
 }
 
+/* He wants to change lanes and a wall is in the way: along it to where that lane is free */
+static void round_wall(Enemy *e) {
+    int16_t y = (int16_t)(e->y + (e->my < 0 ? -8 : 8)), in = e->x - g_game.cam_x < 160 ? 1 : -1;
+    if (y < LANE_Y_MIN || y > LANE_Y_MAX || on_floor(e->x, y)) return;
+    for (int16_t d = 8; d <= 96; d += 8) {
+        if (on_floor((int16_t)(e->x + in * d), y)) { e->x += in; return; }
+        if (on_floor((int16_t)(e->x - in * d), y)) { e->x -= in; return; }
+    }
+}
+
 static void think(Enemy *e, int i, const EnemyDef *d) {
     Player *p = his_man(e);
     if (!p) { if (e->state != EANIM_IDLE) stand(e, 1); return; }
@@ -604,12 +629,15 @@ static void enemy_update(int i) {
     }
     if (e->mx) { int32_t v = ((int32_t)e->x << 8) + e->fx + e->mx; e->x = (int16_t)(v >> 8); e->fx = (uint8_t)v; }
     if (e->my) { int32_t v = ((int32_t)e->y << 8) + e->fy + e->my; e->y = (int16_t)(v >> 8); e->fy = (uint8_t)v; }
+    if (e->inside && e->my && absi(e->mx) < 128 && e->type != EN_HOVER_SENT) round_wall(e);
     lane_clamp(e->x, &e->y);
     int16_t sx = e->x - g_game.cam_x;
     if (sx >= 28 && sx <= 292) e->inside = 1;
     if (e->inside) {
         if (sx < 18)  e->x = g_game.cam_x + 18;
         if (sx > 302) e->x = g_game.cam_x + 302;
+        if (e->type != EN_HOVER_SENT && !on_floor(e->x, LANE_Y_MAX) && !on_floor(e->x, LANE_Y_MIN) && !on_floor(e->x, 176) && !on_floor(e->x, e->y))
+            e->x += sx < 160 ? 1 : -1;          /* a wall from front to back */
     }
     e->cur_fid = ENEMY_ANIM_TABLE[g_game.cast][e->role][e->state].start_fid + e->anim_idx;
     if (e->tossed) e->cur_fid = ENEMY_ANIM_TABLE[g_game.cast][e->role][EANIM_HELD].start_fid + (e->tossed < 7 ? 1 : e->tossed < 15 ? 2 : 3);
